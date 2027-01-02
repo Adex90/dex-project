@@ -15,8 +15,11 @@ import { KycQueue } from "@/components/admin/ops/kyc-queue";
 import { opsMessage } from "@/components/admin/ops/use-ops-submit";
 import { Alert, Button, Skeleton, cx } from "@/components/ui/primitives";
 import { useOpsQueues } from "@/hooks/use-ops-queues";
+import { SlidingIndicator } from "@/components/ui/motion";
+import { SplitLayout, SplitProvider } from "@/components/admin/split";
 import { useHeldRows } from "@/hooks/use-held-rows";
 import { PollBar } from "@/components/admin/poll-bar";
+import { ScrollCue } from "@/components/admin/scroll-cue";
 import { StaleProvider } from "@/components/admin/stale";
 import { Changing } from "@/components/ui/data";
 import { useSession } from "@/hooks/use-session";
@@ -65,7 +68,8 @@ function TabList({
     <div
       role="tablist"
       aria-label={t("ops.operations_queues")}
-      className="flex gap-1 overflow-x-auto border-b border-border px-3 sm:px-4"
+      // On a phone the ends keep the fade's width; a tab reached by keyboard stops clear of the chevrons.
+      className="relative flex scroll-px-14 gap-1 overflow-x-auto border-b border-rule px-6 sm:px-4"
     >
       {TABS.map((entry, i) => {
         const selected = entry.id === tab;
@@ -85,9 +89,10 @@ function TabList({
             onClick={() => onSelect(entry.id)}
             onKeyDown={(e) => onKeyDown(e, i)}
             className={cx(
-              "-mb-px inline-flex h-11 items-center gap-2 border-b-2 px-3 text-sm font-medium whitespace-nowrap transition",
+              // The longest name has to fit between the two cues on the narrowest phones.
+              "inline-flex h-11 items-center gap-2 px-3 text-sm font-medium whitespace-nowrap transition max-[379px]:text-[13px]",
               "focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none focus-visible:ring-inset",
-              selected ? "border-accent text-ink" : "border-transparent text-ink-2 hover:text-ink",
+              selected ? "text-ink" : "text-ink-2 hover:text-ink",
             )}
             data-testid={`ops-tab-${entry.id}`}
           >
@@ -101,6 +106,7 @@ function TabList({
           </button>
         );
       })}
+      <SlidingIndicator active='[aria-selected="true"]' className="bottom-0 h-0.5 bg-action" />
     </div>
   );
 }
@@ -130,7 +136,7 @@ function Tile({
   testId: string;
 }) {
   return (
-    <div className="min-w-0 border border-border bg-surface px-4 py-3">
+    <div className="flex min-w-0 flex-col justify-between border-t border-rule py-3 max-sm:w-32 max-sm:shrink-0">
       <dt className="text-[11px] font-semibold tracking-[0.12em] text-muted uppercase">{label}</dt>
       <dd
         className={cx(
@@ -139,7 +145,7 @@ function Tile({
         )}
         data-testid={testId}
       >
-        <Changing value={String(value ?? "—")}>
+        <Changing>
           <span>{value ?? "—"}</span>
         </Changing>
       </dd>
@@ -224,8 +230,15 @@ function OperationsConsole() {
   const nothingLoaded = queues.kyc === null && queues.clarifications === null && queues.companies === null && queues.captures === null;
 
   return (
-    <StaleProvider since={failed ? queues.lastUpdated : null}>
-    <main className="mx-auto max-w-[96rem] min-w-0 space-y-5 px-4 py-6 sm:px-6">
+    <StaleProvider
+      since={failed ? queues.lastUpdated : null}
+      onRetry={() => {
+        showAll();
+        refresh();
+      }}
+    >
+    <SplitProvider>
+    <main id="contenido" tabIndex={-1} className="mx-auto max-w-[96rem] min-w-0 space-y-5 px-4 py-6 sm:px-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="min-w-0">
           <h1 className="text-lg font-semibold tracking-tight text-ink">{t("ops.operations")}</h1>
@@ -235,7 +248,12 @@ function OperationsConsole() {
         </div>
       </div>
 
-      <dl className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-7" aria-label={t("ops.queues_at_a_glance")}>
+      {/* On a phone, one strip that swipes sideways: the queues stay on the first screen. */}
+      <dl
+        tabIndex={0}
+        className="grid grid-cols-2 gap-2 focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none max-sm:flex max-sm:overflow-x-auto sm:grid-cols-4 lg:grid-cols-7"
+        aria-label={t("ops.queues_at_a_glance")}
+      >
         <Tile label={t("ops.files_in_review")} value={queues.kyc?.length ?? null} testId="ops-stat-kyc" />
         <Tile label={t("ops.declared_pep")} value={pepCount} tone="warning" testId="ops-stat-pep" />
         <Tile label={t("ops.company_records")} value={queues.companies?.length ?? null} testId="ops-stat-companies" />
@@ -271,7 +289,9 @@ function OperationsConsole() {
         testId="ops-poll"
       />
 
+      <SplitLayout open={Boolean(expediente || empresa || aclaracion)}>
       <section className="min-w-0 bg-surface">
+        <ScrollCue active={tab}>
         <TabList
           tab={tab}
           onSelect={selectTab}
@@ -282,8 +302,9 @@ function OperationsConsole() {
             pagos: queues.captures ? captureSummary(queues.captures).pending : undefined,
           }}
         />
+        </ScrollCue>
         <TabPanel id="kyc" tab={tab}>
-          <KycQueue rows={kyc.visible} selectedId={expediente} onOpen={openFile} now={now} />
+          <KycQueue rows={kyc.visible} held={kyc.held} selectedId={expediente} onOpen={openFile} now={now} />
         </TabPanel>
         <TabPanel id="empresas" tab={tab}>
           <CompanyQueue rows={companies.visible} selectedId={empresa} onOpen={openCompany} now={now} />
@@ -318,6 +339,7 @@ function OperationsConsole() {
           />
         </TabPanel>
       </section>
+      </SplitLayout>
 
       {expediente ? (
         <KycCaseDrawer
@@ -367,6 +389,7 @@ function OperationsConsole() {
         />
       ) : null}
     </main>
+    </SplitProvider>
     </StaleProvider>
   );
 }

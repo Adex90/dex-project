@@ -311,7 +311,7 @@ export function CapturedPaymentsDesk({
       stack: "amount",
       // Signed once it has reached the client's balance.
       cell: (row) => <Flow value={row.monto} direction={row.estado === "APROBADA" ? "in" : "none"} />,
-      text: (row) => row.monto,
+      live: true,
     },
     {
       key: "key",
@@ -332,7 +332,7 @@ export function CapturedPaymentsDesk({
       ),
     },
     { key: "entered", header: t("ops.cap_entered"), width: "10rem", cell: (row) => <MxTime at={row.solicitada_en} /> },
-    { key: "status", header: t("ops.status"), width: "8rem", cell: (row) => <StateBadge estado={row.estado} />, text: (row) => row.estado },
+    { key: "status", header: t("ops.status"), width: "8rem", cell: (row) => <StateBadge estado={row.estado} />, live: true },
     {
       key: "open",
       header: t("ops.open_action"),

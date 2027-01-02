@@ -1,5 +1,6 @@
 "use client";
 
+import { formatDate } from "@/components/ui/data";
 import { ActionButton } from "@/components/admin/stale";
 import { useCallback, useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -19,6 +20,7 @@ import { EXPIRED_LOGIN_PATH } from "@/lib/session";
 import { useAuthStore } from "@/store/auth";
 import type { CustodyBar, CustodyConsole, CustodyTrust, CustodyTrustDetail } from "@/types/gold-custody";
 import { t } from "@/lib/i18n";
+import { isOne } from "@/lib/i18n/format";
 import { tx } from "@/lib/i18n/rich";
 
 type Loaded<T> = { data: T | null; error: unknown };
@@ -107,7 +109,7 @@ function BarsTable({
         ) : null,
     },
     { key: "serial", header: t("ops.serial_number"), width: "10rem", mono: true, stack: "primary", cell: (b) => <span className="text-ink">{b.numero_serie}</span> },
-    { key: "refiner", header: t("ops.refiner"), cell: (b) => <span className="block truncate">{b.refinador}</span> },
+    { key: "refiner", header: t("ops.refiner"), cell: (b) => <span className="block break-words whitespace-normal">{b.refinador}</span> },
     { key: "fineness", header: t("ops.fineness"), width: "4.5rem", numeric: true, stack: "hidden", cell: (b) => b.ley },
     {
       key: "weight",
@@ -117,9 +119,9 @@ function BarsTable({
       numeric: true,
       stack: "amount",
       cell: (b) => <span className="text-gold-data">{formatGrams(b.peso_fino_mg).replace(/ g$/, "")}</span>,
-      text: (b) => b.peso_fino_mg,
+      live: true,
     },
-    { key: "location", header: t("ops.vault_location"), width: "14.5rem", stack: "hidden", cell: (b) => <span className="block truncate">{b.ubicacion_boveda}</span> },
+    { key: "location", header: t("ops.vault_location"), width: "14.5rem", stack: "hidden", cell: (b) => <span className="block break-words whitespace-normal">{b.ubicacion_boveda}</span> },
     {
       key: "status",
       header: t("ops.status"),
@@ -132,7 +134,7 @@ function BarsTable({
           </span>
         </span>
       ),
-      text: (b) => b.estado,
+      live: true,
     },
     {
       key: "hash",
@@ -141,7 +143,7 @@ function BarsTable({
       cell: (b) => (
         <span className="block">
           {held(b) ? t("ops.yes") : t("ops.no_2")}
-          <span className="block truncate text-xs text-muted max-sm:hidden">
+          <span className="block text-xs whitespace-normal text-muted max-sm:hidden">
             {b.en_ultimo_corte ? t("ops.published_in_the_latest_cut") : t("ops.not_in_the_latest_cut")}
           </span>
         </span>
@@ -167,13 +169,13 @@ function Attestations({ rows }: { rows: ConstanciaFiduciaria[] }) {
     return <p className="text-[13px] text-muted">{t("ops.the_fiduciary_has_not_attested_to")}</p>;
   }
   return (
-    <ul className="divide-y divide-border border border-border" data-testid="ops-gold-attestations">
+    <ul className="divide-y divide-rule border-y border-rule" data-testid="ops-gold-attestations">
       {rows.map((a) => (
         <li key={a.fecha_constancia} className="px-4 py-3">
           <Facts
             rows={[
-              [t("ops.date"), a.fecha_constancia],
-              [t("ops.states"), t("ops.bars", { num_lingotes: a.num_lingotes, peso_fino_total_mg: formatGrams(a.peso_fino_total_mg) })],
+              [t("ops.date"), formatDate(a.fecha_constancia)],
+              [t("ops.states"), t(isOne(a.num_lingotes) ? "ops.one_bar" : "ops.bars", { num_lingotes: a.num_lingotes, peso_fino_total_mg: formatGrams(a.peso_fino_total_mg) })],
               [t("ops.inventory_hash"), a.hash_inventario ? <Hash key="i" value={a.hash_inventario} /> : t("ops.not_stated")],
               [t("ops.signed_document"), a.referencia_documento],
               [t("ops.document_sha_256"), <Hash key="d" value={a.documento_sha256} />],
@@ -248,7 +250,7 @@ function TrustDetail({
     <div data-testid="ops-gold-detail" data-id={data.id}>
       {data.es_demostracion ? (
         <div className="px-5 pt-4">
-          <Alert tone="warning" title={t("ops.demo_trust")}>
+          <Alert band tone="warning" title={t("ops.demo_trust")}>
             {t("ops.neither_this_trust_nor_its_bars")}
           </Alert>
         </div>
@@ -260,7 +262,7 @@ function TrustDetail({
             [t("ops.folio"), data.folio_fideicomiso],
             [t("ops.contract"), data.irrevocable ? t("ops.administration_and_custody_irrevocable") : data.tipo_contrato],
             [t("ops.clients_gold"), formatGrams(data.clientes_mg)],
-            [t("ops.bars_in_custody"), t("ops.bars_2", { num_lingotes: data.num_lingotes, lingotes_mg: formatGrams(data.lingotes_mg) })],
+            [t("ops.bars_in_custody"), isOne(data.num_lingotes) ? t("ops.one_bar", { peso_fino_total_mg: formatGrams(data.lingotes_mg) }) : t("ops.bars_2", { num_lingotes: data.num_lingotes, lingotes_mg: formatGrams(data.lingotes_mg) })],
             [t("ops.not_backing_clients"), formatGrams(data.libre_mg)],
             [t("ops.hash_of_its_bars"), <TrustHash key="h" detail={data} />],
           ]}
@@ -336,7 +338,7 @@ function Summary({ data }: { data: CustodyConsole }) {
             t("ops.clients_gold"),
             `${formatGrams(data.clientes_mg)} ${data.reserva_100 ? t("ops.100_held_in_trust") : t("ops.does_not_match_the_reserve")}`,
           ],
-          [t("ops.bars_in_custody"), t("ops.bars_2", { num_lingotes: data.num_lingotes, lingotes_mg: formatGrams(data.lingotes_mg) })],
+          [t("ops.bars_in_custody"), isOne(data.num_lingotes) ? t("ops.one_bar", { peso_fino_total_mg: formatGrams(data.lingotes_mg) }) : t("ops.bars_2", { num_lingotes: data.num_lingotes, lingotes_mg: formatGrams(data.lingotes_mg) })],
           [
             t("ops.inventory_digest_sc_por_v1_lingotes"),
             <Hash key="h" value={data.hash_inventario} testId="ops-gold-inventory-hash" />,
@@ -357,7 +359,7 @@ function Summary({ data }: { data: CustodyConsole }) {
             <ul key="f" data-testid="ops-gold-fees">
               {data.tarifas.map((entry) => (
                 <li key={entry.vigente_desde}>
-                  {tx("ops.basis_points_a_year_from", { tasa_anual_pb: entry.tasa_anual_pb, vigente_desde: entry.vigente_desde, choice: entry.vigente ? t("ops.in_force") : "" })}
+                  {tx("ops.basis_points_a_year_from", { tasa_anual_pb: entry.tasa_anual_pb, vigente_desde: formatDate(entry.vigente_desde), choice: entry.vigente ? t("ops.in_force") : "" })}
                 </li>
               ))}
             </ul>,
@@ -407,9 +409,11 @@ export function GoldCustodyDesk({
   const current = data.fideicomisos.find((entry) => entry.id === selectedId) ?? data.fideicomisos[0] ?? null;
   return (
     <div data-testid="ops-gold-custody">
+      {/* The tab's name, for the heading order: the sections below are one level further in. */}
+      <h2 className="sr-only">{t("ops.gold_custody")}</h2>
       <div className="space-y-2 px-5 pt-4">
-        {error ? <Alert tone="warning">{tx("ops.showing_the_last_data_received", { error: opsMessage(error) })}</Alert> : null}
-        <Alert tone="info" title={t("ops.this_console_checks_changes_it_does")}>
+        {error ? <Alert band tone="warning">{tx("ops.showing_the_last_data_received", { error: opsMessage(error) })}</Alert> : null}
+        <Alert band tone="info" title={t("ops.this_console_checks_changes_it_does")}>
           {t("ops.bars_and_attestations_are_registered_by")}
         </Alert>
       </div>
@@ -433,8 +437,9 @@ export function GoldCustodyDesk({
                   data-testid="ops-gold-trust"
                   data-id={entry.id}
                 >
-                  <span className="min-w-0 flex-1">
-                    <span className="block truncate text-sm font-semibold text-ink">{entry.institucion_fiduciaria}</span>
+                  {/* On a phone the trust's name and folio take the first line whole. */}
+                  <span className="min-w-0 basis-full sm:basis-0 sm:grow">
+                    <span className="block text-sm font-semibold break-words text-ink">{entry.institucion_fiduciaria}</span>
                     <span className="block font-mono text-xs text-muted">{entry.folio_fideicomiso}</span>
                   </span>
                   <span className="text-xs text-ink-2 tabular-nums">

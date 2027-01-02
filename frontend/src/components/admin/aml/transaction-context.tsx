@@ -92,7 +92,7 @@ function DirectionIcon({ m }: { m: MovimientoAml }) {
 /** Ledger movements of a client (staff view): time, channel, direction, amount, counterparty key and the "Held" marker. */
 export function MovementsTable({ movimientos, caption }: { movimientos: MovimientoAml[]; caption: string }) {
   const columns: Column<MovimientoAml>[] = [
-    { key: "time", header: t("aml.time"), width: "9rem", cell: (m) => <MxTime at={m.creado_en} /> },
+    { key: "time", header: t("aml.time"), width: "12rem", cell: (m) => <MxTime at={m.creado_en} /> },
     {
       key: "channel",
       header: t("aml.channel"),
@@ -123,12 +123,12 @@ export function MovementsTable({ movimientos, caption }: { movimientos: Movimien
     {
       key: "counterparty",
       header: t("aml.counterparty"),
-      width: "13rem",
+      width: "11rem",
       mono: true,
       cell: (m) => {
         const counterparty = describeCounterpartyKey(m.contraparte);
         return counterparty ? (
-          <span className="block truncate text-[11px]" title={m.contraparte ?? undefined}>
+          <span className="block text-[11px] break-words whitespace-normal">
             <span className="font-sans text-muted">{counterparty.label}</span> {counterparty.value}
           </span>
         ) : null;
@@ -142,7 +142,8 @@ export function MovementsTable({ movimientos, caption }: { movimientos: Movimien
       columns={columns}
       rows={movimientos}
       rowKey={(m) => `${m.entidad}:${m.transaccion_id}:${m.sentido}`}
-      minWidth="46rem"
+      // Fixed columns take 45rem: the channel needs the rest.
+      minWidth="54rem"
     />
   );
 }

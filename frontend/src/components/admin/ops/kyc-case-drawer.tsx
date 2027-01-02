@@ -3,7 +3,7 @@
 import { ActionButton } from "@/components/admin/stale";
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
-import { AlertTriangle, BadgeCheck, FileWarning, History, IdCard, ScanFace, ScrollText, ShieldX } from "lucide-react";
+import { BadgeCheck, FileWarning, History, IdCard, ScanFace, ScrollText, ShieldX } from "lucide-react";
 
 import { Dialog } from "@/components/admin/aml/dialog";
 import { Choice, Facts, MxTime, Section } from "@/components/admin/aml/parts";
@@ -274,7 +274,7 @@ function EarlierResults({ caso }: { caso: CasoKyc }) {
   if (earlier.length === 0) return null;
   return (
     <Section title={t("ops.earlier_submissions", { length: earlier.length })} icon={<FileWarning className="size-3.5" aria-hidden />}>
-      <ul className="divide-y divide-border border border-border">
+      <ul className="divide-y divide-rule border-y border-rule">
         {earlier.map((r) => (
           <li key={r.verificacion_id} className="flex flex-wrap items-center gap-x-3 gap-y-1 px-3 py-2 text-[13px]">
             <ProviderResultBadge resultado={r.resultado} />
@@ -380,7 +380,7 @@ function DecisionSection({
 
       {mode === "approve" ? (
         blockers.length > 0 ? (
-          <Alert tone="warning" title={t("ops.this_submission_cannot_be_approved")}>
+          <Alert band tone="warning" title={t("ops.this_submission_cannot_be_approved")}>
             <ul className="list-disc space-y-1 pl-4" data-testid="ops-kyc-blockers">
               {blockers.map((b) => (
                 <li key={b}>{b}</li>
@@ -606,7 +606,7 @@ export function KycCaseDrawer({
       <div data-testid="ops-kyc-case" data-cliente-id={clienteId} data-estado={shown?.estado_kyc}>
         {staleNotice ? (
           <div className="px-5 pt-4">
-            <Alert tone="info">{staleNotice}</Alert>
+            <Alert band tone="info">{staleNotice}</Alert>
           </div>
         ) : null}
         {loadError && !shown ? (
@@ -629,9 +629,8 @@ export function KycCaseDrawer({
         ) : (
           <>
             {shown.declara_pep ? (
-              <div className="px-5 pt-4" data-testid="ops-kyc-pep-banner">
-                <div className="flex gap-3 border border-warning/40 bg-warning-soft px-4 py-3 text-sm text-warning">
-                  <AlertTriangle className="mt-0.5 size-4 shrink-0" aria-hidden />
+              <div data-testid="ops-kyc-pep-banner">
+                <div className="border-y border-warning bg-warning-soft px-5 py-3 text-sm text-warning">
                   <div className="space-y-1">
                     <p className="font-semibold">{t("ops.declared_politically_exposed_person_pep")}</p>
                     <p className="text-[13px] leading-relaxed">

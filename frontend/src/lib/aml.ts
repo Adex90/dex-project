@@ -49,6 +49,7 @@ import type {
 } from "./api/types.ts";
 import { addUnits, compareAmounts } from "./decimal.ts";
 import { t } from "./i18n/index.ts";
+import { fold } from "./search.ts";
 
 // -----------------------------------------------------------------------------
 // Constants
@@ -350,10 +351,6 @@ export function filtersFromSearch(p: URLSearchParams): AlertFilters {
     regla: regla && isRuleCode(regla) ? regla : null,
     asignada: asignada === "yo" || asignada === "nadie" ? asignada : null,
   };
-}
-
-function fold(s: string): string {
-  return s.normalize("NFD").replace(/[̀-ͯ]/g, "").toLowerCase();
 }
 
 /** Client-side search box: folio ("42" or "#42"), client name (accents ignored) or client id prefix. */

@@ -1,12 +1,11 @@
 import Link from "next/link";
 
 /**
- * What Synthetic Capital is, in English and in Spanish: a custody vault and
- * treasury. Never a "bank": in Mexico only a credit institution may call
- * itself one (Ley de Instituciones de Crédito, art. 105).
+ * What Synthetic Capital is: a custody vault and treasury. Never a "bank": in
+ * Mexico only a credit institution may call itself one (Ley de Instituciones
+ * de Crédito, art. 105).
  */
-export const BRAND_DESCRIPTOR = "Custody Vault & Treasury";
-export const BRAND_DESCRIPTOR_ES = "Bóveda de Custodia Patrimonial y Tesorería";
+export const BRAND_DESCRIPTOR = "Bóveda de Custodia Patrimonial y Tesorería";
 
 /** The mark and the name. With `tagline`, what it is underneath; `compact` is the mark alone. */
 export function Brand({
@@ -26,12 +25,13 @@ export function Brand({
       className="inline-flex items-center gap-2.5 text-ink focus-visible:ring-2 focus-visible:ring-action focus-visible:outline-none"
     >
       {/* Whole multiples of its 10-unit grid, so every edge lands on a pixel. */}
-      <BrandMark className={tagline ? "size-[30px] shrink-0" : "size-5 shrink-0"} />
+      <BrandMark className={tagline ? "size-[30px] shrink-0 max-md:size-5" : "size-5 shrink-0"} />
       {compact ? null : (
         <span className="flex flex-col leading-tight">
           <span className="text-[15px] font-semibold tracking-tight">Synthetic Capital</span>
           {tagline ? (
-            <span className="text-[9px] font-medium tracking-[0.12em] text-muted uppercase" data-testid="brand-tagline">
+            // Narrow headers have room for the name only, on every page alike.
+            <span className="text-[9px] font-medium tracking-[0.12em] text-muted uppercase max-md:hidden" data-testid="brand-tagline">
               {BRAND_DESCRIPTOR}
             </span>
           ) : null}

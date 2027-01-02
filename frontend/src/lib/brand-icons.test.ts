@@ -10,7 +10,7 @@ import { inflateSync } from "node:zlib";
  */
 
 const app = new URL("../app/", import.meta.url);
-const INK = "1b1a17";
+const INK = "141516";
 const PAPER = "f6f3ec";
 
 /** The 16 x 16 drawing: "#" is paper on the ink ground. */
@@ -97,7 +97,7 @@ test("the phone's icons: the same drawing, whole pixels", () => {
 
 test("icon.svg: the same slabs, with no yellow and no media query", () => {
   const svg = readFileSync(new URL("icon.svg", app), "utf8");
-  assert.match(svg, /<rect width="16" height="16" fill="#1B1A17"\/>/);
+  assert.match(svg, /<rect width="16" height="16" fill="#141516"\/>/);
   assert.match(svg, /<rect x="3\.5" y="3\.5" width="9" height="3" fill="none" stroke="#F6F3EC" stroke-width="1"\/>/);
   assert.match(svg, /<rect x="3" y="9" width="10" height="4" fill="#F6F3EC"\/>/);
   assert.doesNotMatch(svg, /eab308|prefers-color-scheme|@media/i);

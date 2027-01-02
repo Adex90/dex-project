@@ -2,7 +2,7 @@
 
 import { useId } from "react";
 import Link from "next/link";
-import { ArrowLeftRight, MessageSquareText } from "lucide-react";
+import { MessageSquareText } from "lucide-react";
 
 import { ClarificationStatusBadge, TransferStatusBadge } from "@/components/transfers/transfer-parts";
 import { DataTable, Flow, type Column } from "@/components/ui/data";
@@ -28,7 +28,7 @@ import { tx } from "@/lib/i18n/rich";
 export const QUIET_BUTTON = cx(
   "inline-flex h-10 items-center gap-1.5 border border-border px-4",
   "text-[11px] font-semibold tracking-[0.18em] text-muted uppercase transition-colors",
-  "hover:border-synthetic-yellow/60 hover:text-synthetic-yellow disabled:cursor-wait disabled:opacity-60",
+  "hover:border-control hover:text-synthetic-yellow disabled:cursor-wait disabled:opacity-60",
   "focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none",
 );
 
@@ -70,19 +70,12 @@ export function TransferList({
 
   return (
     <section aria-labelledby={titleId} className={CARD} data-testid="transfers-list">
-      <header className="flex min-w-0 items-center gap-3 border-b border-border px-5 py-4 sm:px-6">
-        <span
-          aria-hidden
-          className="grid size-10 shrink-0 place-items-center bg-synthetic-yellow/10 text-synthetic-yellow ring-1 ring-synthetic-yellow/25"
-        >
-          <ArrowLeftRight className="size-[18px]" />
-        </span>
-        <div className="min-w-0">
-          <h3 id={titleId} className="text-base font-semibold tracking-tight">
-            {t("transfers.spei_transfers")}
-          </h3>
-          <p className="text-xs text-muted">{t("transfers.deposits_withdrawals_and_payments_newest_first")}</p>
-        </div>
+      <header className="border-b border-border px-5 py-3 sm:px-6">
+        {/* The tab above already says "SPEI transfers": the heading is for screen readers. */}
+        <h3 id={titleId} className="sr-only">
+          {t("transfers.spei_transfers")}
+        </h3>
+        <p className="text-xs text-muted">{t("transfers.deposits_withdrawals_and_payments_newest_first")}</p>
       </header>
 
       <DataTable
@@ -100,7 +93,7 @@ export function TransferList({
           "aria-current": transfer.transfer_id === openId ? "true" : undefined,
         })}
         fits="xl"
-        minWidth="55rem"
+        minWidth="44rem"
         empty={
           
         <div className="flex flex-col items-start gap-3 px-5 py-6 sm:px-6" data-testid="transfers-empty">
@@ -173,8 +166,10 @@ const columns: Column<TrackedTransfer>[] = [
     header: t("transfers.tracking_key"),
     width: "15rem",
     mono: true,
+    // On a phone the key has a line of its own, whole: banks need every character.
+    stack: "tail",
     cell: (transfer) => (
-      <span className="block truncate text-[11px] tracking-wide text-muted max-sm:max-w-24" data-testid="transfer-key">
+      <span className="block truncate text-[11px] tracking-wide text-muted max-sm:break-all max-sm:whitespace-normal" data-testid="transfer-key">
         {transfer.tracking_key}
       </span>
     ),
@@ -186,6 +181,11 @@ const columns: Column<TrackedTransfer>[] = [
     cell: (transfer) => (
       <span className="flex min-w-0 flex-wrap items-center gap-1.5">
         <TransferStatusBadge transfer={transfer} />
+        {transfer.simulated ? (
+          <span className="border border-control px-1.5 text-[10px] font-semibold tracking-[0.14em] text-muted uppercase" data-testid="transfer-demo">
+            {t("transfers.demo_tag")}
+          </span>
+        ) : null}
         {transfer.clarification ? (
           <span className="inline-flex items-center gap-1.5 text-xs text-muted" data-testid="transfer-clarification">
             <MessageSquareText className="size-3.5" aria-hidden />
@@ -195,7 +195,7 @@ const columns: Column<TrackedTransfer>[] = [
         ) : null}
       </span>
     ),
-    text: (transfer) => `${transfer.status}:${transfer.clarification?.status ?? ""}`,
+    live: true,
   },
   {
     key: "amount",
@@ -212,7 +212,7 @@ const columns: Column<TrackedTransfer>[] = [
         className={transfer.status === "returned" ? "text-muted" : undefined}
       />
     ),
-    text: (transfer) => transfer.amount,
+    live: true,
   },
 ];
 

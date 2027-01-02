@@ -1,5 +1,6 @@
 "use client";
 
+import { placeholderRef } from "@/lib/motion";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowDownRight, ArrowUpRight, Minus, type LucideIcon } from "lucide-react";
 
@@ -127,7 +128,7 @@ export function AssetDetail({
       <section className="border border-border bg-surface p-5 sm:p-7">
         <header>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <span className="inline-flex h-8 items-center border border-synthetic-yellow/60 bg-synthetic-yellow/10 px-2.5 font-mono text-sm font-bold tracking-wider text-synthetic-yellow">
+            <span className="inline-flex h-8 items-center border border-control bg-surface-2 px-2.5 font-mono text-sm font-bold tracking-wider text-synthetic-yellow">
               {asset.ticker}
             </span>
             <span className="text-[11px] font-semibold tracking-[0.2em] text-muted uppercase">
@@ -161,7 +162,7 @@ export function AssetDetail({
               {headline.negative ? "−" : null}
               <span className="mr-[0.06em] text-[0.5em] font-medium text-synthetic-yellow">$</span>
               {headline.integer}
-              <span className="text-[0.5em] text-muted">.{headline.fraction}</span>
+              <span>.{headline.fraction}</span>
             </p>
             {focus ? (
               <p className="mt-2 text-sm text-muted tabular-nums" data-testid="asset-focus-date">
@@ -365,7 +366,7 @@ export function AssetDetailSkeleton({ className }: { className?: string }) {
   return (
     <div className={className} role="status" aria-busy="true" data-testid="asset-detail-skeleton">
       <span className="sr-only">Loading the asset…</span>
-      <div aria-hidden className="skeleton">
+      <div ref={placeholderRef} aria-hidden className="skeleton">
         <div className="border border-border bg-surface p-5 sm:p-7">
           <div className="flex items-center gap-3">
             <div className="h-8 w-16 bg-surface-2" />

@@ -14,9 +14,10 @@ function Chip({ pressed, onClick, children }: { pressed: boolean; onClick: () =>
       aria-pressed={pressed}
       onClick={onClick}
       className={cx(
-        "h-7 rounded-full border px-2.5 text-xs font-medium transition",
+        "h-7 border px-2.5 text-xs font-medium whitespace-nowrap transition max-sm:px-1 max-sm:text-[11px]",
         "focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none",
-        pressed ? "border-accent bg-accent-soft text-accent" : "border-border bg-surface text-ink-2 hover:bg-surface-2",
+        // An unpressed filter keeps an edge that reads against graphite.
+        pressed ? "border-accent bg-accent-soft text-accent" : "border-control bg-surface text-ink-2 hover:bg-surface-2",
       )}
     >
       {children}
@@ -29,7 +30,7 @@ function toggle<T>(list: T[], value: T): T[] {
 }
 
 const selectClass =
-  "h-8 rounded-lg border border-border-strong bg-surface px-2 text-xs text-ink focus:border-accent focus:ring-2 focus:ring-accent/25 focus:outline-none";
+  "h-8 border border-border-strong bg-surface px-2 text-xs text-ink focus:border-accent focus:ring-1 focus:ring-action focus:outline-none";
 
 /**
  * Feed filters. State, level, rule and assignee live in the URL (deep links);
@@ -51,19 +52,43 @@ export function AlertFilterBar({
 }) {
   const noState = filters.estados.length === 0;
   return (
-    <div className="flex flex-col gap-3 border-b border-border px-4 py-3 sm:px-5">
-      <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
-        <div role="group" aria-label={t("aml.alert_state")} className="flex flex-wrap items-center gap-1.5">
-          <span className="mr-1 text-[11px] font-semibold tracking-wide text-muted uppercase">{t("aml.state")}</span>
+    <div className="@container flex flex-col gap-3 border-b border-border px-4 py-3 sm:px-5">
+      {/* The search has the whole width. */}
+      <div className="relative w-full">
+        <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted" aria-hidden />
+        <input
+          id="aml-search"
+          type="search"
+          value={search}
+          onChange={(e) => onSearch(e.target.value)}
+          placeholder={t("aml.folio_client_name_or_id")}
+          aria-label={t("aml.search_loaded_alerts_by_folio_client")}
+          className="h-9 w-full border border-border-strong bg-surface pr-8 pl-8 text-xs text-ink placeholder:text-muted focus:border-accent focus:ring-1 focus:ring-action focus:outline-none max-sm:text-base"
+        />
+        {search ? (
+          <button
+            type="button"
+            onClick={() => onSearch("")}
+            className="absolute top-1/2 right-1.5 -translate-y-1/2 p-1 text-muted hover:text-ink"
+            aria-label={t("aml.clear_search")}
+          >
+            <X className="size-3.5" aria-hidden />
+          </button>
+        ) : null}
+      </div>
+      <div className="flex flex-col gap-3 @3xl:flex-row @3xl:flex-wrap @3xl:items-center @3xl:gap-x-5 @3xl:gap-y-2">
+        {/* In a narrow bar (a phone, the split view) the four share a line, like the levels. */}
+        <div role="group" aria-label={t("aml.alert_state")} className="grid grid-cols-[repeat(4,auto)] gap-1.5 @xl:flex @xl:flex-wrap @xl:items-center">
+          <span className="col-span-4 text-[11px] font-semibold tracking-wide text-muted uppercase @xl:mr-1">{t("aml.state")}</span>
           {ALERT_STATES.map((s: EstadoAlertaAml) => (
             <Chip key={s} pressed={filters.estados.includes(s)} onClick={() => onChange({ ...filters, estados: toggle(filters.estados, s) })}>
               {STATE_LABEL[s]}
             </Chip>
           ))}
-          {noState ? <span className="text-[11px] text-muted">{t("aml.all_states")}</span> : null}
+          {noState ? <span className="col-span-4 text-[11px] text-muted">{t("aml.all_states")}</span> : null}
         </div>
-        <div role="group" aria-label={t("aml.risk_level")} className="flex flex-wrap items-center gap-1.5">
-          <span className="mr-1 text-[11px] font-semibold tracking-wide text-muted uppercase">{t("aml.level")}</span>
+        <div role="group" aria-label={t("aml.risk_level")} className="grid grid-cols-4 gap-1.5 @xl:flex @xl:flex-wrap @xl:items-center">
+          <span className="col-span-4 text-[11px] font-semibold tracking-wide text-muted uppercase @xl:mr-1">{t("aml.level")}</span>
           {LEVELS.map((l: NivelRiesgoAml) => (
             <Chip key={l} pressed={filters.niveles.includes(l)} onClick={() => onChange({ ...filters, niveles: toggle(filters.niveles, l) })}>
               {LEVEL_LABEL[l]}
@@ -89,7 +114,7 @@ export function AlertFilterBar({
             </option>
           ))}
         </select>
-        <div role="group" aria-label={t("aml.assignee")} className="inline-flex overflow-hidden rounded-lg border border-border-strong">
+        <div role="group" aria-label={t("aml.assignee")} className="inline-flex overflow-hidden border border-border-strong">
           {(
             [
               [null, t("aml.anyone")],
@@ -111,27 +136,6 @@ export function AlertFilterBar({
               {label}
             </button>
           ))}
-        </div>
-        <div className="relative ml-auto w-full sm:w-64">
-          <Search className="pointer-events-none absolute top-1/2 left-2.5 size-3.5 -translate-y-1/2 text-muted" aria-hidden />
-          <input
-            type="search"
-            value={search}
-            onChange={(e) => onSearch(e.target.value)}
-            placeholder={t("aml.folio_client_name_or_id")}
-            aria-label={t("aml.search_loaded_alerts_by_folio_client")}
-            className="h-8 w-full rounded-lg border border-border-strong bg-surface pr-7 pl-8 text-xs text-ink placeholder:text-muted focus:border-accent focus:ring-2 focus:ring-accent/25 focus:outline-none"
-          />
-          {search ? (
-            <button
-              type="button"
-              onClick={() => onSearch("")}
-              className="absolute top-1/2 right-1.5 -translate-y-1/2 rounded p-0.5 text-muted hover:text-ink"
-              aria-label={t("aml.clear_search")}
-            >
-              <X className="size-3.5" aria-hidden />
-            </button>
-          ) : null}
         </div>
       </div>
     </div>

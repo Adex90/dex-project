@@ -15,6 +15,7 @@ import { ownerSummary } from "@/lib/beneficial-owners";
 import { COMPANY_STATE_LABELS, ROLE_LABELS, ROLE_STATE_LABELS, companyWarningInEnglish, limitsText } from "@/lib/company";
 import { checkClientText } from "@/lib/operations";
 import { t } from "@/lib/i18n";
+import { isOne } from "@/lib/i18n/format";
 import { tx } from "@/lib/i18n/rich";
 
 /*
@@ -135,7 +136,7 @@ export function CompanyCaseDrawer({
                 ]}
               />
               {caso.advertencias.map((w) => (
-                <Alert key={w} tone="warning">
+                <Alert band key={w} tone="warning">
                   {companyWarningInEnglish(w)}
                 </Alert>
               ))}
@@ -174,7 +175,7 @@ export function CompanyCaseDrawer({
               {owners && owners.vigentes.length > 0 ? (
                 <ul className="space-y-2" data-testid="ops-company-owners">
                   {owners.vigentes.map((o) => (
-                    <li key={o.id} className="border border-border px-3 py-2 text-[13px]" data-testid="ops-company-owner">
+                    <li key={o.id} className="border-l-2 border-rule pl-3 py-1 text-[13px]" data-testid="ops-company-owner">
                       <p className="font-medium text-ink">{o.nombre_completo}</p>
                       <p className="text-muted">{ownerSummary(o)}</p>
                       <p className="text-muted">
@@ -195,7 +196,7 @@ export function CompanyCaseDrawer({
                 <CheckItem ok={false} label={t("ops.no_beneficial_owners_registered_the_company")} />
               )}
               {owners && owners.bajas.length > 0 ? (
-                <p className="mt-2 text-[11px] text-muted">{tx("ops.removed_kept_on_record", { length: owners.bajas.length })}</p>
+                <p className="mt-2 text-[11px] text-muted">{isOne(owners.bajas.length) ? t("ops.one_removed_kept_on_record") : tx("ops.removed_kept_on_record", { length: owners.bajas.length })}</p>
               ) : null}
             </Section>
 
@@ -218,7 +219,7 @@ export function CompanyCaseDrawer({
             </Section>
 
             {!inReview ? (
-              <Alert tone="info">{t("ops.this_record_already_has_its_verdict")}</Alert>
+              <Alert band tone="info">{t("ops.this_record_already_has_its_verdict")}</Alert>
             ) : null}
           </>
         )}

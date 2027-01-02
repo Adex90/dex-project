@@ -192,6 +192,7 @@ pub fn router(estado: AppState) -> Router {
             .expose_headers([
                 header::CONTENT_DISPOSITION,
                 header::HeaderName::from_static(crate::patrimonio::pdf::CABECERA_RESUMEN),
+                header::HeaderName::from_static(crate::patrimonio::pdf::CABECERA_PAGINAS),
             ]),
         Err(_) => CorsLayer::new(),
     };

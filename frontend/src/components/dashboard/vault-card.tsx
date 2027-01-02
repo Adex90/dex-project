@@ -1,20 +1,48 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
-import { Landmark, Plus, ShieldAlert, ShieldCheck, X } from "lucide-react";
+import { useEffect, useState, type FormEvent } from "react";
+import { Check, Copy, Plus, ShieldAlert, ShieldCheck, X } from "lucide-react";
 
 import { KycLockNote, MovementErrorAlert, kycBlockCode } from "@/components/dashboard/kyc-status";
-import { HashText, Money } from "@/components/ui/data";
+import { WithdrawAction } from "@/components/wealth/withdraw-section";
+import { HIDDEN_MONEY, useBalanceText } from "@/components/ui/discreet";
+import { Changing, HashText, Money } from "@/components/ui/data";
 import { Alert, Badge, Button, Card, CardHeader, Input, Skeleton, Stat } from "@/components/ui/primitives";
 import { ApiError } from "@/lib/api/client";
 import { api, newIdempotencyKey } from "@/lib/api/endpoints";
 import type { CuentaIfpe, EstadoReservaVista } from "@/lib/api/types";
 import { HOLD_COPY } from "@/lib/aml";
-import { addUnits, formatMoney, isZero, parseAmountInput } from "@/lib/decimal";
+import { writeToClipboard } from "@/lib/clipboard";
+import { addUnits, compareAmounts, formatMoney, isZero, parseAmountInput } from "@/lib/decimal";
 import { t } from "@/lib/i18n";
 
 function formatClabe(clabe: string): string {
   return `${clabe.slice(0, 3)} ${clabe.slice(3, 6)} ${clabe.slice(6, 17)} ${clabe.slice(17)}`;
+}
+
+function CopyClabe({ clabe }: { clabe: string }) {
+  const [copied, setCopied] = useState(false);
+  useEffect(() => {
+    if (!copied) return;
+    const timer = setTimeout(() => setCopied(false), 2000);
+    return () => clearTimeout(timer);
+  }, [copied]);
+  return (
+    <>
+      <button
+        type="button"
+        onClick={() => void writeToClipboard(clabe).then(setCopied)}
+        aria-label={t("dashboard.spei.copy")}
+        data-testid="vault-clabe-copy"
+        className="grid size-9 shrink-0 place-items-center border border-control text-ink-2 hover:bg-surface-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-action focus-visible:outline-none"
+      >
+        {copied ? <Check className="size-4" aria-hidden /> : <Copy className="size-4" aria-hidden />}
+      </button>
+      <span className="sr-only" role="status">
+        {copied ? t("dashboard.spei.copied_sr") : ""}
+      </span>
+    </>
+  );
 }
 
 /** IFPE sight vault: 100% liquid, 100% backed, never lent. */
@@ -24,6 +52,7 @@ export function VaultCard({
   token,
   kycLocked = false,
   onChanged,
+  onWithdraw,
 }: {
   account: CuentaIfpe | null;
   reserve: EstadoReservaVista | null;
@@ -31,15 +60,24 @@ export function VaultCard({
   /** Identity not verified yet: deposits are refused by the vault (and its database). */
   kycLocked?: boolean;
   onChanged: () => Promise<void>;
+  /** Opens the withdrawal drawer; absent when another section offers it. */
+  onWithdraw?: () => void;
 }) {
+  const { hidden, money } = useBalanceText();
   const backed = reserve?.reserva_100 ?? false;
+  const held = account ? addUnits(account.saldo_disponible, account.saldo_bloqueado, account.saldo_comprometido ?? "0") : "0";
+  // The demo's self-service deposit exists only on a demo server; anywhere else there is no button at all.
+  const demo = reserve?.modo_demo === true;
 
   return (
     <Card className="flex flex-col" aria-labelledby="vault-title">
       <CardHeader
-        icon={<Landmark className="size-4.5" aria-hidden />}
-        eyebrow={t("account.vault.eyebrow")}
-        title={<span id="vault-title">{t("account.vault.title")}</span>}
+        title={
+          <span id="vault-title">
+            <span className="block text-[11px] font-semibold tracking-[0.12em] text-muted uppercase">{t("account.vault.eyebrow")}</span>{" "}
+            {t("account.vault.title")}
+          </span>
+        }
         action={
           reserve ? (
             backed ? (
@@ -61,45 +99,54 @@ export function VaultCard({
           <>
             <div>
               <p className="text-xs text-muted">{t("account.vault.available")}</p>
+              {/* One figure: what can be spent or withdrawn now. */}
               <p className="mt-1 text-3xl font-semibold tracking-tight sm:text-4xl" data-testid="vault-available">
-                <Money value={account.saldo_disponible} currencyClassName="text-base" />
+                <span data-testid="withdraw-available">
+                  <Changing inline>
+                    {hidden ? HIDDEN_MONEY : <Money value={account.saldo_disponible} currencyClassName="text-base" />}
+                  </Changing>
+                </span>
               </p>
+              {/* Everything of theirs in custody: said only when it is more than what is available. */}
+              {compareAmounts(held, account.saldo_disponible) !== 0 ? (
+                <p className="mt-1 text-xs text-muted tabular-nums">
+                  {t("account.vault.held")}: {money(held)} MXN
+                </p>
+              ) : null}
               {account.saldo_comprometido && !isZero(account.saldo_comprometido) ? (
                 <p className="mt-1 text-xs text-muted" data-testid="vault-held-for-orders">
-                  {t("account.vault.held_orders", { amount: formatMoney(account.saldo_comprometido) })}
+                  {t("account.vault.held_orders", { amount: money(account.saldo_comprometido) })}
                 </p>
               ) : null}
               {/* Neutral wording: a hold must never disclose why it exists (no tipping off). */}
               {!isZero(account.saldo_bloqueado) ? (
                 <p className="mt-1 text-xs text-warning">
-                  {formatMoney(account.saldo_bloqueado)} MXN {HOLD_COPY}
+                  {money(account.saldo_bloqueado)} MXN {HOLD_COPY}
                 </p>
               ) : null}
             </div>
-            {/* One column on phones: the CLABE must be readable in full, never ellipsized. */}
-            <dl className="grid grid-cols-1 gap-4 rounded-lg bg-surface-2 p-3 sm:grid-cols-2">
+            <div className="flex flex-wrap items-start gap-3">
+              {onWithdraw ? <WithdrawAction onWithdraw={onWithdraw} locked={kycLocked} /> : null}
+              {demo ? kycLocked ? <LockedDeposit /> : <DemoDeposit token={token} onDone={onChanged} /> : null}
+            </div>
+            <div className="border-t border-rule pt-4">
               <Stat
                 label={t("account.vault.clabe")}
-                value={<span className="font-mono text-[13px]">{formatClabe(account.clabe)}</span>}
+                value={
+                  <span className="flex flex-wrap items-center gap-2">
+                    <span className="font-mono text-[13px]">{formatClabe(account.clabe)}</span>
+                    <CopyClabe clabe={account.clabe} />
+                  </span>
+                }
                 hint={kycLocked ? t("account.vault.returned") : undefined}
               />
-              <Stat
-                label={t("account.vault.held")}
-                value={
-                  <Money
-                    value={addUnits(account.saldo_disponible, account.saldo_bloqueado, account.saldo_comprometido ?? "0")}
-                  />
-                }
-                hint={t("account.vault.matched")}
-              />
-            </dl>
+            </div>
             {/* Only the disclosed legal freeze (CONGELADA) shows here: the preventive restriction arrives as ACTIVA. */}
             {account.estado !== "ACTIVA" ? (
               <Alert tone="warning" title={t("account.vault.state", { state: account.estado.toLowerCase() })}>
                 {t("account.vault.outgoing")}
               </Alert>
             ) : null}
-            {kycLocked ? <LockedDeposit /> : <DemoDeposit token={token} onDone={onChanged} />}
           </>
         ) : (
           <div className="space-y-3" aria-busy="true">
@@ -200,7 +247,7 @@ function DemoDeposit({ token, onDone }: { token: string; onDone: () => Promise<v
     );
   }
   return (
-    <form onSubmit={submit} className="space-y-2 rounded-lg border border-dashed border-border-strong p-3">
+    <form onSubmit={submit} className="space-y-2 border border-dashed border-border-strong p-3">
       <div className="flex items-center justify-between">
         <label htmlFor="demo-amount" className="text-xs font-medium text-ink-2">
           {t("account.vault.simulated")}
@@ -208,7 +255,7 @@ function DemoDeposit({ token, onDone }: { token: string; onDone: () => Promise<v
         <button
           type="button"
           onClick={() => setOpen(false)}
-          className="rounded p-0.5 text-muted hover:text-ink"
+          className="p-0.5 text-muted hover:text-ink"
           aria-label={t("account.vault.close")}
         >
           <X className="size-4" aria-hidden />

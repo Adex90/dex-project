@@ -1,8 +1,9 @@
 "use client";
 
+import { Grouped } from "@/components/ui/grouped";
 import { LOCALE } from "@/lib/i18n/format";
 import { formatMexicoCity } from "@/lib/time";
-import { Fragment, useState, type CSSProperties, type HTMLAttributes, type ReactNode } from "react";
+import { Fragment, useEffect, useLayoutEffect, useRef, useState, type CSSProperties, type HTMLAttributes, type ReactNode } from "react";
 import { Check, Copy } from "lucide-react";
 
 import { formatMoney, formatMoneyExact } from "@/lib/decimal";
@@ -26,7 +27,7 @@ export function Money({
   currencyClassName?: string;
 }) {
   return (
-    <span className={cx("tabular-nums", className)}>
+    <span className={cx("tabular-nums lining-nums", className)}>
       {sign === "-" ? "−" : sign === "+" ? "+" : ""}
       {decimals === "exact" ? formatMoneyExact(value) : formatMoney(value, decimals)}
       <span className={cx("ml-1 text-[0.7em] font-medium text-muted", currencyClassName)}>MXN</span>
@@ -64,13 +65,19 @@ export function HashText({
   };
   return (
     <span className={cx("inline-flex max-w-full items-center gap-1 font-mono text-xs", className)}>
-      <span className="truncate" title={value}>
-        {truncateHash(value, head, tail)}
+      <span className="truncate" title={value} aria-label={value} role="group">
+        {value.length <= head + tail + 1 ? (
+          <Grouped value={value} />
+        ) : (
+          <>
+            <Grouped value={value.slice(0, head)} />…<Grouped value={value.slice(-tail)} fromEnd />
+          </>
+        )}
       </span>
       <button
         type="button"
         onClick={copy}
-        className="shrink-0 rounded p-0.5 text-muted transition hover:bg-surface-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
+        className="shrink-0 p-0.5 text-muted transition hover:bg-surface-2 hover:text-ink focus-visible:ring-2 focus-visible:ring-accent focus-visible:outline-none"
         aria-label={copied ? t("ui.copied", { label }) : t("ui.copy", { label })}
         title={copied ? t("ui.copied_2") : t("ui.copy", { label })}
       >
@@ -118,11 +125,12 @@ export interface Column<R> {
   numeric?: boolean;
   mono?: boolean;
   /** Its place in the stacked row: line one holds `primary` and `amount`, line two `meta`. */
-  stack?: "primary" | "amount" | "meta" | "hidden";
+  /** "tail" takes a line of its own, under the others. */
+  stack?: "primary" | "amount" | "meta" | "tail" | "hidden";
   /** Null reads as a dash, and takes no room in a stacked row. */
   cell: (row: R) => ReactNode;
-  /** The figure or word as written: the cell fades in when a later read changes it. */
-  text?: (row: R) => string | null | undefined;
+  /** A later read may change it: what is written crossfades when it does. */
+  live?: boolean;
 }
 
 /** What a click on a row must leave alone. */
@@ -160,14 +168,29 @@ export function DataTable<R>({
   empty?: ReactNode;
   testId?: string;
 }) {
-  if (rows !== null && rows.length === 0) return <>{empty}</>;
   const loading = rows === null;
+  // Rows that waited long enough to show placeholders arrive over them.
+  const waiting = useRef<number | null>(null);
+  const [arrived, setArrived] = useState(false);
+  useEffect(() => {
+    if (loading) {
+      waiting.current = performance.now();
+      return;
+    }
+    if (waiting.current === null || performance.now() - waiting.current < 150) return;
+    waiting.current = null;
+    setArrived(true);
+    const timer = setTimeout(() => setArrived(false), 300);
+    return () => clearTimeout(timer);
+  }, [loading]);
+  if (rows !== null && rows.length === 0) return <>{empty}</>;
   return (
     <div className="fin-wrap" data-fits={fits} aria-busy={loading || undefined}>
       <table
         role="table"
         className="fin-table"
         data-testid={testId}
+        data-arrived={arrived ? "" : undefined}
         style={minWidth ? ({ "--fin-min": minWidth } as CSSProperties) : undefined}
       >
         <caption className="sr-only">{caption}</caption>
@@ -231,8 +254,8 @@ export function DataTable<R>({
                           >
                             {none ? (
                               <span className="text-muted">—</span>
-                            ) : c.text ? (
-                              <Changing value={c.text(row) ?? ""}>{content}</Changing>
+                            ) : c.live ? (
+                              <Changing>{content}</Changing>
                             ) : (
                               content
                             )}
@@ -257,15 +280,34 @@ export function DataTable<R>({
 }
 
 /**
- * A figure that may change under the reader: when its written form changes it
- * fades in over 150 ms. The same text read again stays exactly as it was.
+ * A figure that may change under the reader (a poll, the vault's socket): when
+ * what is written changes, the old text fades out over the new one fading in.
+ * The same value written again moves nothing.
  */
-export function Changing({ value, children }: { value: string; children: ReactNode }) {
-  const [seen, setSeen] = useState({ value, changes: 0 });
-  if (seen.value !== value) setSeen({ value, changes: seen.changes + 1 });
+export function Changing({ children, inline = false }: { children: ReactNode; inline?: boolean }) {
+  const ref = useRef<HTMLSpanElement>(null);
+  const written = useRef<string | null>(null);
+  useLayoutEffect(() => {
+    const node = ref.current;
+    if (!node) return;
+    const text = node.innerText;
+    const previous = written.current;
+    written.current = text;
+    if (previous === null || previous === text) return;
+    // Hiding or showing balances (discreet mode) is not a change to fade: the old figure must not stay in the page.
+    if (text.includes("••") || previous.includes("••")) {
+      delete node.dataset.previous;
+      node.classList.remove("cell-changed");
+      return;
+    }
+    node.dataset.previous = previous;
+    node.classList.remove("cell-changed");
+    void node.offsetWidth; // restart the fade
+    node.classList.add("cell-changed");
+  });
   return (
-    <span key={seen.changes} className={seen.changes > 0 ? "cell-changed contents-block" : "contents-block"}>
-      {children}
+    <span ref={ref} className="changing" data-inline={inline ? "" : undefined}>
+      <span>{children}</span>
     </span>
   );
 }

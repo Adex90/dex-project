@@ -1,19 +1,6 @@
 "use client";
 
-import {
-  FileSignature,
-  History,
-  Landmark,
-  MessageSquareText,
-  KeyRound,
-  LogIn,
-  LogOut,
-  ShieldAlert,
-  ShieldCheck,
-  Timer,
-  Users,
-  type LucideIcon,
-} from "lucide-react";
+import { FileSignature, Landmark, MessageSquareText, KeyRound, LogIn, LogOut, ShieldAlert, ShieldCheck, Timer, Users, type LucideIcon } from "lucide-react";
 
 import { Card, CardHeader, Skeleton, cx } from "@/components/ui/primitives";
 import { Time } from "@/components/ui/time";
@@ -62,18 +49,16 @@ const ICONS: Record<string, LucideIcon> = {
 };
 
 const TONES: Record<EventTone, string> = {
-  neutral: "border-border bg-surface-2 text-ink-2",
-  accent: "border-synthetic-yellow/40 bg-synthetic-yellow/10 text-synthetic-yellow",
-  warning: "border-warning/40 bg-warning-soft text-warning",
-  danger: "border-danger/40 bg-danger-soft text-danger",
+  neutral: "text-muted",
+  accent: "text-ink",
+  warning: "text-warning",
+  danger: "text-danger",
 };
 
 export function SecurityLog({ events }: { events: SecurityEvent[] | null }) {
   return (
     <Card data-testid="security-log">
       <CardHeader
-        icon={<History className="size-[18px]" aria-hidden />}
-        eyebrow={t("security.audit_trail")}
         title={t("security.recent_security_activity")}
       />
       {events === null ? (
@@ -96,11 +81,7 @@ export function SecurityLog({ events }: { events: SecurityEvent[] | null }) {
                 data-testid="security-event"
                 data-kind={event.kind}
               >
-                <div
-                  className={cx("mt-0.5 flex size-8 shrink-0 items-center justify-center border", TONES[words.tone])}
-                >
-                  <Icon className="size-4" aria-hidden />
-                </div>
+                <Icon className={cx("mt-0.5 size-4 shrink-0", TONES[words.tone])} aria-hidden />
                 <div className="min-w-0 flex-1">
                   <div className="flex flex-wrap items-baseline justify-between gap-x-3 gap-y-0.5">
                     <p className="text-sm font-medium text-ink" data-testid="security-event-title">

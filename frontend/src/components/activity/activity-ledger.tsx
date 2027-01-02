@@ -42,8 +42,8 @@ import { t } from "@/lib/i18n";
 import { formatMexicoCity } from "@/lib/time";
 
 /*
- * The activity ledger: every money movement of the vault, newest first, as
- * a terminal-style book.
+ * The activity ledger: every money movement of the vault, newest first, as a
+ * timeline of events (no running balance: that is the Account page's ledger).
  *
  * - The totals of the active filter (in, out, net and how many), from the
  *   same snapshot as the list, and the filter pills with their counts.
@@ -115,10 +115,7 @@ export function ActivityLedger() {
   return (
     <div className="space-y-4">
       {shown ? (
-        <dl
-          className="grid grid-cols-2 gap-px border border-border bg-border sm:grid-cols-4"
-          data-testid="activity-totals"
-        >
+        <dl className="grid grid-cols-2 gap-x-6 gap-y-3 border-y border-rule py-3 sm:grid-cols-4" data-testid="activity-totals">
           <Figure label={t("inbox.in")} value={`+$${formatAmount(shown.inflow, 2)}`} accent />
           <Figure label={t("inbox.out")} value={`−$${formatAmount(shown.outflow, 2)}`} />
           <Figure label={t("inbox.net")} value={signedNet(shown.net)} testId="activity-net" />
@@ -153,7 +150,7 @@ export function ActivityLedger() {
             >
               {FILTER_LABELS[f]}
               {totals ? (
-                <span className={cx("font-mono tabular-nums", active ? "text-black/70" : "text-muted")}>
+                <span className={cx("font-mono tabular-nums", active ? "text-action-ink" : "text-muted")}>
                   {countFor(totals, f)}
                 </span>
               ) : null}
@@ -164,7 +161,7 @@ export function ActivityLedger() {
 
       {stale ? (
         <div
-          className="flex items-center justify-between gap-3 border border-synthetic-yellow/60 bg-synthetic-yellow/10 px-3 py-2"
+          className="flex items-center justify-between gap-3 border-y border-rule bg-surface-2 px-3 py-2"
           role="status"
         >
           <p className="text-xs font-semibold text-ink">{t("inbox.new_activity_since_this_list_loaded")}</p>
@@ -201,7 +198,7 @@ export function ActivityLedger() {
             : t("inbox.no_yet", { toLowerCase: FILTER_LABELS[filter].toLowerCase() })}
         </p>
       ) : (
-        <div className="border border-border bg-surface" data-testid="activity-ledger">
+        <div className="bg-surface" data-testid="activity-ledger">
           {groups.map((g) => (
             <section key={g.day} aria-labelledby={`day-${g.day}`}>
               <header className="sticky top-16 z-10 flex items-center justify-between gap-3 border-b border-border bg-bg px-4 py-2 sm:px-5">
@@ -258,7 +255,7 @@ function Figure({
   testId?: string;
 }) {
   return (
-    <div className="min-w-0 bg-surface px-4 py-3">
+    <div className="min-w-0">
       <dt className="text-[10px] font-semibold tracking-[0.2em] text-muted uppercase">{label}</dt>
       <dd
         className={cx(
@@ -287,7 +284,7 @@ function Row({ entry: e }: { entry: ActivityEntry }) {
   const detail = entryDetail(e);
   return (
     <li
-      className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 px-4 py-3 sm:grid-cols-[3.5rem_auto_minmax(0,1fr)_auto] sm:px-5"
+      className="grid grid-cols-[auto_minmax(0,1fr)_auto] items-start gap-x-3 gap-y-1 px-4 py-3 sm:grid-cols-[4.75rem_auto_minmax(0,1fr)_auto] sm:px-5"
       data-testid="activity-row"
       data-kind={e.kind}
       data-direction={e.direction}
@@ -296,15 +293,7 @@ function Row({ entry: e }: { entry: ActivityEntry }) {
       <span className="hidden pt-0.5 font-mono text-xs text-muted tabular-nums sm:block">
         {entryTime(e.occurred_at)}
       </span>
-      <span
-        aria-hidden
-        className={cx(
-          "mt-0.5 grid size-7 shrink-0 place-items-center border",
-          e.direction === "in" ? "border-synthetic-yellow/50 text-synthetic-yellow" : "border-border text-ink-2",
-        )}
-      >
-        <Icon className="size-3.5" />
-      </span>
+      <Icon className={cx("mt-0.5 size-3.5 shrink-0", e.direction === "in" ? "text-ink" : "text-muted")} aria-hidden />
       <div className="min-w-0">
         <p className="text-sm font-semibold text-ink">
           {entryTitle(e)}

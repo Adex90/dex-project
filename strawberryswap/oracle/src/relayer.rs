@@ -12,7 +12,8 @@
 //! 4. Prove (Groth16, ~1 s); the prover checks its five public signals against the attestation.
 //! 5. Preflight `submit` with an eth_call; push it only if it would be accepted (waiting up to 4 s for the chain's
 //!    clock to reach the observation's timestamp).
-//! 6. Push: an EIP-1559 transaction signed by the relayer's KMS key, fees and gas capped.
+//! 6. Push: an EIP-1559 transaction signed by the relayer's KMS key, fees and gas capped. Without the gas for it no
+//!    signature is asked for.
 
 use std::fmt;
 use std::future::Future;

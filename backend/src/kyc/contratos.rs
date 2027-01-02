@@ -422,11 +422,6 @@ pub async fn documento(pool: &PgPool, cliente_id: Uuid, id: Uuid) -> AppResult<S
     Ok(fila.documento())
 }
 
-/// La hora de la Ciudad de México (UTC−6, sin horario de verano).
-fn fecha_hora(t: DateTime<Utc>) -> String {
-    format!("{} CDMX", (t - chrono::Duration::hours(6)).format("%Y-%m-%d %H:%M:%S"))
-}
-
 /// El acuerdo firmado en PDF: determinista (el mismo documento, los mismos
 /// bytes) y sellado con el SHA-256 del JSON que dibuja.
 pub fn pdf(d: &SignedAgreementDocument) -> AppResult<ArchivoPdf> {
@@ -438,7 +433,7 @@ pub fn pdf(d: &SignedAgreementDocument) -> AppResult<ArchivoPdf> {
         &d.reference,
         t::ACUSE_PIE,
     );
-    doc.titulo(&a.title, &[&t::version_vigente(&a.version.to_string(), &fecha_hora(a.effective_from))]);
+    doc.titulo(&a.title, &[&t::version_vigente(&a.version.to_string(), &pdf::fecha_hora_cdmx(a.effective_from))]);
     if a.demo {
         doc.recuadro(t::DEMOSTRACION, &[(t::AVISO.to_owned(), t::DEMOSTRACION_AVISO.to_owned())]);
     }
@@ -447,7 +442,7 @@ pub fn pdf(d: &SignedAgreementDocument) -> AppResult<ArchivoPdf> {
     if let Some(rfc) = &d.client.rfc {
         doc.campo("RFC", rfc, pdf::Fuente::Mono);
     }
-    doc.campo(t::ACEPTADO_EN, &fecha_hora(d.acceptance.accepted_at), pdf::Fuente::Normal);
+    doc.campo(t::ACEPTADO_EN, &pdf::fecha_hora_cdmx(d.acceptance.accepted_at), pdf::Fuente::Normal);
     let por = match &d.acceptance.accepted_by.email {
         Some(email) => t::por_administrador(email),
         None => t::EL_CLIENTE.to_owned(),

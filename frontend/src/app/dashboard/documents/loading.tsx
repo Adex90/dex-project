@@ -5,7 +5,6 @@ export default function DocumentsLoading() {
   return (
     <PageLoading label={t("ui.loading_page")}>
       <PageHeading
-        eyebrow={t("documents.document_inbox")}
         title={t("documents.statements_and_trade_confirmations")}
         body={t("documents.a_confirmation_for_every_executed_order")}
       />

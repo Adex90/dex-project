@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, type FormEvent } from "react";
-import { ArrowRight, ArrowRightLeft, CheckCircle2, Info, Lock } from "lucide-react";
+import { ArrowRight, CheckCircle2, Info, Lock } from "lucide-react";
 
 import { KycLockNote, MovementErrorAlert, kycBlockCode } from "@/components/dashboard/kyc-status";
 import { HashText, Money, formatDate } from "@/components/ui/data";
@@ -100,8 +100,6 @@ export function BridgeForm({
   return (
     <Card aria-labelledby="bridge-title">
       <CardHeader
-        icon={<ArrowRightLeft className="size-4.5" aria-hidden />}
-        eyebrow="IFPE → SOFOM bridge"
         title={<span id="bridge-title">Invest at a fixed term</span>}
       />
       <div className="p-5">
@@ -115,7 +113,7 @@ export function BridgeForm({
             aria-describedby={kycLocked ? "bridge-locked-note" : undefined}
           >
             {kycLocked ? (
-              <div className="rounded-lg border border-dashed border-border-strong bg-surface-2 px-3 py-2.5">
+              <div className="border border-dashed border-border-strong bg-surface-2 px-3 py-2.5">
                 <KycLockNote id="bridge-locked-note">
                   Fixed-term investments unlock once your identity is verified.
                 </KycLockNote>
@@ -171,11 +169,11 @@ export function BridgeForm({
                       <label
                         key={r.plazo_dias}
                         className={cx(
-                          "cursor-pointer rounded-lg border px-2 py-2.5 text-center transition",
+                          "cursor-pointer border px-2 py-2.5 text-center transition",
                           "focus-within:ring-2 focus-within:ring-accent",
                           term === r.plazo_dias
                             ? "border-accent bg-accent-soft"
-                            : "border-border-strong hover:border-accent/60",
+                            : "border-border-strong hover:border-action",
                         )}
                       >
                         <input
@@ -195,7 +193,7 @@ export function BridgeForm({
               </fieldset>
 
               {preview ? (
-                <div className="space-y-2 rounded-lg bg-surface-2 p-3 text-xs animate-reveal">
+                <div className="space-y-2 bg-surface-2 p-3 text-xs animate-reveal">
                   <dl className="grid grid-cols-3 gap-3">
                     <div>
                       <dt className="text-muted">Matures</dt>
@@ -221,7 +219,7 @@ export function BridgeForm({
                 </div>
               ) : null}
 
-              <div className="flex gap-2 rounded-lg border border-info/25 bg-info-soft px-3 py-2.5 text-[12px] leading-relaxed text-info">
+              <div className="flex gap-2 border border-info bg-info-soft px-3 py-2.5 text-[12px] leading-relaxed text-info">
                 <Info className="mt-0.5 size-3.5 shrink-0" aria-hidden />
                 <p>
                   These funds leave the 100% reserve vault and become a fixed-term loan (mutuum) to the credit division.
@@ -276,7 +274,7 @@ function Receipt({ receipt, onDone }: { receipt: ResultadoMutuo; onDone: () => v
           </p>
         </div>
       </div>
-      <div className="space-y-2 rounded-lg bg-surface-2 p-3 text-xs" data-testid="bridge-receipt-isr">
+      <div className="space-y-2 bg-surface-2 p-3 text-xs" data-testid="bridge-receipt-isr">
         <dl className="grid grid-cols-3 gap-3">
           <div>
             <dt className="text-muted">Gross interest</dt>
@@ -303,7 +301,7 @@ function Receipt({ receipt, onDone }: { receipt: ResultadoMutuo; onDone: () => v
             : "Part of the term falls in a year whose rate is not published yet: projected with the latest one, and fixed when the contract pays."}
         </p>
       </div>
-      <dl className="space-y-2 rounded-lg bg-surface-2 p-3 text-xs">
+      <dl className="space-y-2 bg-surface-2 p-3 text-xs">
         {(
           [
             ["Terms hash (SHA-256)", receipt.terminos.hash],

@@ -28,6 +28,9 @@ GUARDS = {
     "exigir_cumplimiento": "compliance officer",
     "exigir_cumplimiento_o_auditor": "compliance officer or auditor",
 }
+
+# Routes that ask for step-up only for some of their requests, and when.
+CONDITIONAL_STEP_UP = {"/api/v1/ifpe/oro/convertir": "to sell gold (`GOLD_TO_*`)"}
 TAGS = {
     "health": "Health probes",
     "auth": "Sign-in, two-step verification, passkeys, sessions, step-up",
@@ -572,8 +575,9 @@ def operation(file, path, method, handler, router):
         else:
             access.append(" or ".join(roles) if roles else "any session")
         if "exigir_step_up" in checks:
-            access.append("with a step-up check in the last 5 minutes (else 403 `STEP_UP_REQUERIDO`)")
-            op["x-step-up"] = True
+            when = CONDITIONAL_STEP_UP.get(path)
+            access.append(f"{when + ', ' if when else ''}with a step-up check in the last 5 minutes (else 403 `STEP_UP_REQUERIDO`)")
+            op["x-step-up"] = when or True
     else:
         op["security"] = []
         access.append("public")

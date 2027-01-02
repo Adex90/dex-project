@@ -14,12 +14,14 @@ import {
   TickerChip,
   useRowNavigation,
 } from "@/components/markets/asset-table";
+import { useBalanceText } from "@/components/ui/discreet";
 import { cx } from "@/components/ui/primitives";
 import { addUnits, formatMoney } from "@/lib/decimal";
 import { assetPath } from "@/lib/market-data";
 import { formatShares } from "@/lib/vault";
 import type { Holding } from "@/types/vault";
 import { t } from "@/lib/i18n";
+import { isOne } from "@/lib/i18n/format";
 
 /*
  * Asset List: the vault's holdings as a terminal-style table on a charcoal
@@ -45,6 +47,7 @@ export interface AssetListProps {
 }
 
 export function AssetList({ holdings, footer, className }: AssetListProps) {
+  const { money } = useBalanceText();
   const titleId = useId();
   const total = holdings.length > 0 ? addUnits(...holdings.map((h) => h.total_value)) : null;
 
@@ -54,7 +57,7 @@ export function AssetList({ holdings, footer, className }: AssetListProps) {
         <div className="flex min-w-0 items-center gap-3">
           <span
             aria-hidden
-            className="grid size-10 shrink-0 place-items-center rounded-xl bg-synthetic-yellow/10 text-synthetic-yellow ring-1 ring-synthetic-yellow/25"
+            className="grid shrink-0 place-items-center text-ink"
           >
             <Coins className="size-[18px]" />
           </span>
@@ -71,9 +74,9 @@ export function AssetList({ holdings, footer, className }: AssetListProps) {
         </div>
         {total !== null ? (
           <div className="text-right">
-            <p className="text-[11px] font-medium tracking-[0.18em] text-muted uppercase">{t("dashboard.assets.market")}</p>
+            <p className="text-xs text-muted">{t("dashboard.assets.market")}</p>
             <p className="text-lg font-medium tracking-tight text-ink tabular-nums" data-testid="asset-total">
-              {formatMoney(total)}
+              {money(total)}
             </p>
           </div>
         ) : null}
@@ -115,6 +118,7 @@ export function AssetList({ holdings, footer, className }: AssetListProps) {
 /* ------------------------------------------------------------------------ */
 
 function AssetRow({ holding }: { holding: Holding }) {
+  const { money } = useBalanceText();
   const href = assetPath(holding.ticker);
   const open = useRowNavigation(href);
 
@@ -129,7 +133,7 @@ function AssetRow({ holding }: { holding: Holding }) {
             </RowLink>
             {/* Shares have their own column from md up. */}
             <span className="block text-xs text-muted tabular-nums md:hidden">
-              {t("dashboard.assets.shares_held", { shares: formatShares(holding.shares) })}
+              {t(isOne(holding.shares) ? "dashboard.assets.one_share" : "dashboard.assets.shares_held", { shares: formatShares(holding.shares) })}
               <span className="sm:hidden"> · {formatMoney(holding.current_price)}</span>
             </span>
           </span>
@@ -142,7 +146,7 @@ function AssetRow({ holding }: { holding: Holding }) {
         {formatMoney(holding.current_price)}
       </td>
       <td className="px-5 py-3.5 text-right sm:px-6">
-        <span className="block font-medium text-ink tabular-nums">{formatMoney(holding.total_value)}</span>
+        <span className="block font-medium text-ink tabular-nums">{money(holding.total_value)}</span>
         <DailyChange pct={holding.daily_change_pct} suffix="today" className="mt-0.5" />
       </td>
     </tr>
@@ -154,7 +158,7 @@ function EmptyAssets() {
     <div className="flex flex-col items-center px-6 py-12 text-center" data-testid="asset-list-empty">
       <span
         aria-hidden
-        className="grid size-12 place-items-center rounded-2xl border border-dashed border-synthetic-yellow/40 text-synthetic-yellow"
+        className="grid size-12 place-items-center border border-dashed border-control text-synthetic-yellow"
       >
         <Coins className="size-5" />
       </span>
@@ -165,8 +169,8 @@ function EmptyAssets() {
       <Link
         href="/dashboard/discover"
         className={cx(
-          "mt-5 inline-flex h-10 items-center gap-2 border border-synthetic-yellow/60 px-4",
-          "text-xs font-semibold tracking-[0.18em] text-synthetic-yellow uppercase transition-colors hover:bg-synthetic-yellow/10",
+          "mt-5 inline-flex h-10 items-center gap-2 border border-control px-4",
+          "text-xs font-semibold tracking-[0.18em] text-synthetic-yellow uppercase transition-colors hover:bg-surface-2",
           "focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none",
         )}
         data-testid="asset-list-discover"

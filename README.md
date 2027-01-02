@@ -181,7 +181,8 @@ implementations that `AppState::nuevo` chooses at startup:
 - **The simulated gateway**, only with `MODO_DEMO`. It reproduces STP's
   behaviour, including duplicate rejections on resend and delayed status
   queries, and moves no money.
-- **None** (`PasarelaNoConfigurada`) outside `MODO_DEMO` without `STP_*`:
+- **None** (`PasarelaNoConfigurada`) without `STP_*` and `MODO_DEMO` (the server
+  itself does not start that way; tests build it):
   nothing can be sent. The dispatchers do not run, and withdrawals,
   `POST /spei/transfer` and linking answer 503 (`SPEI_NO_DISPONIBLE`,
   `VINCULACION_NO_DISPONIBLE`) before anything is written.
@@ -2060,7 +2061,7 @@ every read, in one snapshot, from the hash-chained ledgers:
   10⁻⁸. *Estimated* uses the year's rates in `kyc.parametros_fiscales` (one
   immutable row per year; none, no estimate): for the fixed term, only the
   contracts paid before `0033` (gross), at the LIF's annual rate on the
-  capital (0.50% in 2025, 0.90% in 2026), divided by 365 and multiplied by
+  capital (0.50% in 2025, 0.90% in 2026, 0.68% in 2027), divided by 365 and multiplied by
   the days of the term in each year (LISR art. 54); 10% of the year's net
   gain on equities and funds (LISR art. 129); commodities and fixed income
   are reported, not estimated, because they are added to the annual return.
@@ -2726,7 +2727,7 @@ rule for the texts a client reads caught up with the operations console
 **ISR withheld at payment** (LISR art. 54). The SOFOM is a member of the
 financial system: when it pays a mutuum's interest, it withholds ISR on the
 capital that earned it, at the annual rate the LIF sets for each year
-(`kyc.parametros_fiscales`: 0.50% in 2025, 0.90% in 2026):
+(`kyc.parametros_fiscales`: 0.50% in 2025, 0.90% in 2026, 0.68% in 2027):
 
 ```text
 ISR = Σ capital × rate(year) / 100 × days of the term in that year / 365
@@ -3516,7 +3517,7 @@ the password is hashed, so a parallel burst cannot test more than 5 passwords.
 | POST | `/api/v1/ifpe/depositos/simulados` | client with verified KYC, `MODO_DEMO` only |
 | GET | `/api/v1/ifpe/oro/cuenta`, `/api/v1/ifpe/oro/movimientos?limit=&before=` | client: its allocated gold (milligrams, value at the mid, fineness, price, custody fee) and its gold ledger entries |
 | GET | `/api/v1/ifpe/oro/cotizacion` | client: a gold quote of its own (`GoldQuote`: mid, bid, ask per gram, spread, expiry); moves nothing; 503 `ORO_NO_DISPONIBLE` for a simulated price outside `MODO_DEMO` |
-| POST | `/api/v1/ifpe/oro/convertir` | client, verified: pesos or dollars to gold milligrams or back at that quote, only for the credit it saw (201 `GoldReceipt`; 200 for a repeated key) |
+| POST | `/api/v1/ifpe/oro/convertir` | client, verified: pesos or dollars to gold milligrams or back at that quote, only for the credit it saw; selling gold needs step-up (201 `GoldReceipt`; 200 for a repeated key) |
 | POST | `/api/v1/ifpe/oro/transferencias` | client with a step-up window: gold milligrams to another client's vault (by its CLABE), with no fee |
 | GET | `/api/v1/sofom/tasas` | public: terms and rates |
 | GET | `/api/v1/sofom/posicion` | client |

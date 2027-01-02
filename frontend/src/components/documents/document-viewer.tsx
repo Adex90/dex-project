@@ -31,6 +31,7 @@ export function DocumentViewer({
   summary,
   load,
   downloadPdf,
+  pdfInfo,
   onClose,
 }: {
   /** The inbox row that opened it: its title shows while the document loads. */
@@ -39,11 +40,24 @@ export function DocumentViewer({
   load: (id: string, signal: AbortSignal) => Promise<FinancialDocument>;
   /** Downloads, checks and saves the server's PDF of the document; rejects with the message to show. */
   downloadPdf: (summary: DocumentSummary) => Promise<SavedPdf>;
+  /** The PDF's size and pages, or null when they cannot be told. */
+  pdfInfo: (id: string, signal: AbortSignal) => Promise<{ bytes: number; pages: number | null } | null>;
   onClose: () => void;
 }) {
   const [doc, setDoc] = useState<FinancialDocument | null>(null);
   const [error, setError] = useState<unknown>(null);
   const [round, setRound] = useState(0);
+  const [info, setInfo] = useState<{ bytes: number; pages: number | null } | null>(null);
+  // Once the document shows, its PDF's size and pages: a HEAD, so nothing is downloaded.
+  const ready = doc !== null;
+  useEffect(() => {
+    if (!ready) return;
+    const controller = new AbortController();
+    void pdfInfo(summary.id, controller.signal).then((next) => {
+      if (!controller.signal.aborted) setInfo(next);
+    });
+    return () => controller.abort();
+  }, [ready, pdfInfo, summary.id]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -72,15 +86,27 @@ export function DocumentViewer({
             variant="secondary"
             onClick={() => doc && saveFile(downloadName(doc), downloadContent(doc), "application/json")}
             disabled={!doc}
+            aria-label={t("documents.download_json")}
             data-testid="document-download"
           >
-            <Download className="size-4" aria-hidden />{" "}{t("documents.download_json")}
+            <Download className="size-4" aria-hidden />{" "}
+            <span className="sm:hidden">{t("documents.json")}</span>
+            <span className="max-sm:hidden">{t("documents.download_json")}</span>
           </Button>
-          <Button variant="secondary" onClick={() => window.print()} disabled={!doc} data-testid="document-print">
-            <Printer className="size-4" aria-hidden />{" "}{t("documents.print_save_as_pdf")}
+          <Button
+            variant="secondary"
+            onClick={() => window.print()}
+            disabled={!doc}
+            aria-label={t("documents.print_save_as_pdf")}
+            data-testid="document-print"
+            className="sm:mr-auto"
+          >
+            <Printer className="size-4" aria-hidden />{" "}
+            <span className="sm:hidden">{t("documents.print")}</span>
+            <span className="max-sm:hidden">{t("documents.print_save_as_pdf")}</span>
           </Button>
           {/* The server writes the PDF on its own: it stays available when the view could not be shown. */}
-          <PdfDownloadButton download={() => downloadPdf(summary)} disabled={!doc && !error} testId="document-pdf" />
+          <PdfDownloadButton download={() => downloadPdf(summary)} info={info} disabled={!doc && !error} testId="document-pdf" />
         </>
       }
     >
@@ -99,8 +125,9 @@ export function DocumentViewer({
         </Alert>
       ) : (
         <div className="space-y-4" aria-busy="true">
+          {/* The API sends the document whole, not in pages, so there is no "page 1 of N" to count. */}
           <p className="flex items-center gap-2 text-sm text-muted">
-            <Loader2 className="size-4 animate-spin text-synthetic-yellow" aria-hidden />{" "}{tx("documents.opening", { folio: summary.folio })}
+            <Loader2 className="size-4 animate-spin text-ink" aria-hidden />{" "}{tx("documents.opening", { folio: summary.folio })}
           </p>
           <Skeleton className="h-16 w-full" />
           <Skeleton className="h-40 w-full" />

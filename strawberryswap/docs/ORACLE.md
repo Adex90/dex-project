@@ -121,7 +121,9 @@ Every 15 s, one cycle:
 
    When twice the base fee is above the cap, it does not push. What others tip never stops it: the tip is cut to its own cap
    first. The nonce is the chain's next one, asked for each time. So a push that the node refused, or whose answer got lost,
-   costs that price and none of the next ones.
+   costs that price and none of the next ones. Nor does it ask for the signature of a push that it cannot pay: without gas it
+   goes on trying, and uses up none of the signatures that its vault gives an hour. Prices are back a few seconds after
+   somebody sends it some.
 7. **Try again.** After a cycle that was refused or failed, the next one comes 5 seconds later instead of a whole interval.
 8. **Or start afresh.** Each request has its limit: 5 s for a notary or the vault, 10 s for the node. After 3 minutes of trying
    in vain (`--give-up-after-secs`), whatever the reason, the relayer ends with an error. Run it under something that starts

@@ -1,12 +1,14 @@
 "use client";
 
-import { useId, useMemo, useState } from "react";
-import { ArrowDownRight, ArrowUpRight, ChartLine, Minus, type LucideIcon } from "lucide-react";
+import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { ArrowDownRight, ArrowUpRight, Minus, type LucideIcon } from "lucide-react";
 
 import { RangePicker } from "@/components/charts/range-picker";
 import { TrendChart } from "@/components/charts/trend-chart";
+import { useBalanceText } from "@/components/ui/discreet";
 import { cx } from "@/components/ui/primitives";
-import { formatMoney } from "@/lib/decimal";
+import { formatMoney, fromUnits, isZero, toUnits } from "@/lib/decimal";
+import { crossfade, snapshot } from "@/lib/motion";
 import {
   drawable,
   pointsInRange,
@@ -49,6 +51,16 @@ export interface PortfolioChartProps {
 }
 
 
+/** "31 dic 2026, 00:17 · +$1,000.00 · saldo $5,000.00": when, what moved and what was left. */
+function movementNote(point: BalancePoint, previous: BalancePoint | null): string {
+  const moved = previous ? fromUnits(toUnits(point.value) - toUnits(previous.value)) : null;
+  return [
+    readoutDate(point.at, LOCALE),
+    moved === null || toUnits(moved) === 0n ? t("dashboard.chart.no_change") : signedMoney(moved).text,
+    t("dashboard.chart.left", { amount: formatMoney(point.value) }),
+  ].join(" · ");
+}
+
 /* The ranges' words here; the market pages keep the English of CHART_RANGES. */
 const RANGE_WORDS: Record<ChartRangeId, { label: string; name: string }> = {
   "1D": { label: t("dashboard.chart.range_day_short"), name: t("dashboard.chart.range_day") },
@@ -67,9 +79,16 @@ export function PortfolioChart({
   defaultRange = "1M",
   className,
 }: PortfolioChartProps) {
+  const { hidden, money } = useBalanceText();
   const titleId = useId();
   const [range, setRange] = useState<ChartRangeId>(defaultRange);
   const [active, setActive] = useState<number | null>(null);
+  const plot = useRef<HTMLDivElement>(null);
+  const leaving = useRef<HTMLElement | null>(null);
+  useLayoutEffect(() => {
+    if (leaving.current && plot.current) crossfade(plot.current, leaving.current, 200);
+    leaving.current = null;
+  }, [range]);
 
   const shown = useMemo(() => drawable(pointsInRange(points, range, now)), [points, range, now]);
   const rangeInfo = RANGE_WORDS[range];
@@ -80,21 +99,17 @@ export function PortfolioChart({
   const empty = points.length === 0;
   // The balance is known but nothing has moved it yet: a flat line, no change to report.
   const noMovements = points.length === 1;
+  // Nothing ever held and nothing moved: a flat line at zero would be a picture of nothing.
+  const nothingYet = noMovements && isZero(points[0]!.value);
 
   return (
     <section
       aria-labelledby={titleId}
-      className={cx("border border-border bg-surface p-5 sm:p-6", className)}
+      className={cx("bg-surface p-5 sm:p-6", className)}
       data-testid="portfolio-chart"
     >
       <header className="flex flex-wrap items-start justify-between gap-x-4 gap-y-3">
-        <div className="flex min-w-0 items-start gap-3">
-          <span
-            aria-hidden
-            className="grid size-10 shrink-0 place-items-center bg-surface-2 text-ink ring-1 ring-rule"
-          >
-            <ChartLine className="size-[18px]" />
-          </span>
+        <div className="min-w-0">
           <div className="min-w-0">
             <h2 id={titleId} className="text-base font-semibold tracking-tight">
               {title}
@@ -114,25 +129,28 @@ export function PortfolioChart({
           }}
           value={range}
           onChange={(id) => {
+            // The old plot fades out over the new one, axes and all.
+            if (plot.current && id !== range) leaving.current = snapshot(plot.current);
             setRange(id);
             setActive(null);
           }}
         />
       </header>
 
+      <div ref={plot}>
       {/* The readout: the latest balance, or the one under the pointer or the keyboard cursor. */}
       <div className="mt-5 min-h-[3.75rem]" aria-hidden>
         {readout ? (
           <>
             <p className="text-2xl font-medium tracking-tight text-ink tabular-nums sm:text-3xl">
-              {formatMoney(readout.value)}
+              {money(readout.value)}
               <span className="ml-2 text-xs font-medium tracking-[0.12em] text-muted">MXN</span>
             </p>
             {focus ? (
               <p className="mt-1 text-sm text-muted tabular-nums">{readoutDate(focus.at, LOCALE)}</p>
             ) : noMovements ? (
               <p className="mt-1 text-sm text-muted">{t("dashboard.chart.no_movements")}</p>
-            ) : change ? (
+            ) : change && !hidden ? (
               <ChangeLine amount={change.amount} percent={change.percent} rangeName={rangeInfo.name} />
             ) : null}
           </>
@@ -145,16 +163,22 @@ export function PortfolioChart({
           : t("dashboard.chart.summary", {
               title,
               range: rangeInfo.name,
-              first: formatMoney(shown[0].value),
+              first: money(shown[0].value),
               firstOn: readoutDate(shown[0].at, LOCALE),
-              last: formatMoney(latest.value),
+              last: money(latest.value),
               lastOn: readoutDate(latest.at, LOCALE),
             })}
       </p>
 
+      {/* The axis and the steps would give the balance away: no plot while discreet. */}
+      {hidden ? (
+        <p className="mt-4 border-y border-rule py-10 text-center text-sm text-muted" data-testid="chart-hidden">
+          {t("shell.discreet_hidden")}
+        </p>
+      ) : (
       <TrendChart
         className="mt-4"
-        points={shown}
+        points={nothingYet ? [] : shown}
         curve={curve}
         label={t("dashboard.chart.aria", { title })}
         active={active}
@@ -162,7 +186,12 @@ export function PortfolioChart({
         describe={(point) => `${formatMoney(point.value)} MXN, ${readoutDate(point.at, LOCALE)}`}
         emptyText={{ title: t("dashboard.chart.no_history_title"), body: t("dashboard.chart.first") }}
         lineTestId="portfolio-line"
+        unit="MXN"
+        legend={t("dashboard.chart.legend")}
+        movement={movementNote}
       />
+      )}
+      </div>
     </section>
   );
 }

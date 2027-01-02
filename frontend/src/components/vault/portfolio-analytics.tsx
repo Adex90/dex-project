@@ -1,14 +1,15 @@
 "use client";
 
+import { placeholderRef } from "@/lib/motion";
 import { useId, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowUpRight, ChartPie } from "lucide-react";
+import { ArrowUpRight } from "lucide-react";
 
+import { useBalanceText } from "@/components/ui/discreet";
 import { cx } from "@/components/ui/primitives";
 import { allocation, cashBreakdown, formatShare, type AllocationPart } from "@/lib/allocation";
 import { MODULOS_PROTOTIPO } from "@/lib/config";
-import { formatMoney, isZero } from "@/lib/decimal";
-import { formatGrams } from "@/lib/gold";
+import { isZero } from "@/lib/decimal";
 import { assetPath } from "@/lib/market-data";
 import type { Holding, VaultBalance } from "@/types/vault";
 import { t } from "@/lib/i18n";
@@ -46,7 +47,7 @@ export interface PortfolioAnalyticsProps {
 }
 
 /** The parts' colors: ink for cash, gold's own for gold, then steps of ink by place among the investments. */
-const SWATCHES = { cash: "bg-ink", gold: "bg-gold-data", usd: "bg-info" } as const;
+const SWATCHES = { cash: "bg-ink", gold: "bg-gold-data", usd: "bg-muted" } as const;
 const INVESTMENT_SWATCHES = ["bg-muted", "bg-control", "bg-ink-2", "bg-muted"] as const;
 
 function swatchesFor(parts: readonly AllocationPart[]): string[] {
@@ -58,9 +59,10 @@ function swatchesFor(parts: readonly AllocationPart[]): string[] {
   );
 }
 
-const CARD = "border border-rule bg-surface p-5 sm:p-6";
+const CARD = "bg-surface p-5 sm:p-6";
 
 export function PortfolioAnalytics({ balance, holdings, goldAtLastPrice, className }: PortfolioAnalyticsProps) {
+  const { money, grams } = useBalanceText();
   const titleId = useId();
   const split = useMemo(() => allocation(balance, holdings), [balance, holdings]);
   const swatches = useMemo(() => swatchesFor(split.parts), [split.parts]);
@@ -76,13 +78,7 @@ export function PortfolioAnalytics({ balance, holdings, goldAtLastPrice, classNa
       <div className="grid gap-6 xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] xl:gap-10">
         {/* From xl the figures and the bar sit at the bottom, level with the end of the list beside them. */}
         <div className="flex min-w-0 flex-col">
-          <header className="flex min-w-0 items-start gap-3">
-            <span
-              aria-hidden
-              className="grid size-10 shrink-0 place-items-center bg-surface-2 text-ink ring-1 ring-rule"
-            >
-              <ChartPie className="size-[18px]" />
-            </span>
+          <header className="min-w-0">
             <div className="min-w-0">
               <h2 id={titleId} className="text-base font-semibold tracking-tight">
                 {t("dashboard.allocation.title")}
@@ -94,13 +90,18 @@ export function PortfolioAnalytics({ balance, holdings, goldAtLastPrice, classNa
           <div className="mt-6 xl:mt-auto xl:pt-6">
             {empty ? null : (
               <dl className="flex flex-wrap gap-x-8 gap-y-4" data-testid="allocation-split">
+                {/* One headline per part that holds something, so the count below agrees. */}
                 <Headline term={t("dashboard.allocation.cash")} value={formatShare(split.cashBasisPoints)} swatch="bg-ink" />
-                <Headline
-                  term={t("dashboard.allocation.gold")}
-                  value={formatShare(split.goldBasisPoints, balance.gold_mxn)}
-                  swatch="bg-gold-data"
-                />
-                <Headline term={investedLabel} value={formatShare(split.investedBasisPoints, balance.invested_assets)} swatch="bg-muted" />
+                {isZero(balance.gold_mg) ? null : (
+                  <Headline
+                    term={t("dashboard.allocation.gold")}
+                    value={formatShare(split.goldBasisPoints, balance.gold_mxn)}
+                    swatch="bg-gold-data"
+                  />
+                )}
+                {isZero(balance.invested_assets) && !MODULOS_PROTOTIPO ? null : (
+                  <Headline term={investedLabel} value={formatShare(split.investedBasisPoints, balance.invested_assets)} swatch="bg-muted" />
+                )}
               </dl>
             )}
 
@@ -121,8 +122,8 @@ export function PortfolioAnalytics({ balance, holdings, goldAtLastPrice, classNa
               {focus ? (
                 <>
                   <span className="font-semibold text-ink">{focus.label}</span>
-                  <span>{focus.kind === "cash" ? cashDescription(balance) : focus.detail}</span>
-                  <span className="text-ink">{formatMoney(focus.value)}</span>
+                  <span>{focus.kind === "cash" ? cashDescription(balance, money) : focus.detail}</span>
+                  <span className="text-ink">{money(focus.value)}</span>
                   <span className="font-semibold text-ink">{formatShare(focus.basisPoints, focus.value)}</span>
                 </>
               ) : empty ? (
@@ -130,9 +131,9 @@ export function PortfolioAnalytics({ balance, holdings, goldAtLastPrice, classNa
               ) : (
                 <>
                   <span>{t("dashboard.allocation.total")}</span>
-                  <span className="font-semibold text-ink">{formatMoney(split.total)} MXN</span>
+                  <span className="font-semibold text-ink">{money(split.total)} MXN</span>
                   <span>
-                    · {split.parts.length} {split.parts.length === 1 ? "part" : "parts"}
+                    · {split.parts.length === 1 ? t("dashboard.allocation.one_part") : t("dashboard.allocation.n_parts", { n: split.parts.length })}
                   </span>
                 </>
               )}
@@ -144,7 +145,7 @@ export function PortfolioAnalytics({ balance, holdings, goldAtLastPrice, classNa
           <EmptyParts />
         ) : (
           <div className="min-w-0">
-            <ul className="divide-y divide-border border border-border" data-testid="allocation-parts">
+            <ul className="divide-y divide-rule border-y border-rule" data-testid="allocation-parts">
               {split.parts.map((part, i) => (
                 <PartRow
                   key={part.key}
@@ -152,9 +153,9 @@ export function PortfolioAnalytics({ balance, holdings, goldAtLastPrice, classNa
                   swatch={swatches[i]!}
                   detail={
                     part.kind === "cash"
-                      ? cashDescription(balance)
+                      ? cashDescription(balance, money)
                       : part.kind === "gold" && goldAtLastPrice
-                        ? t("dashboard.allocation.stale", { grams: formatGrams(balance.gold_mg) })
+                        ? t("dashboard.allocation.stale", { grams: grams(balance.gold_mg) })
                         : part.detail
                   }
                   lit={hovered === part.key}
@@ -225,7 +226,7 @@ function AllocationBar({
       aria-label={name}
       className={cx(
         "flex h-3 gap-0.5",
-        drawn.length === 0 && "border border-dashed border-border-strong/60",
+        drawn.length === 0 && "border border-dashed border-control",
         className,
       )}
       onPointerLeave={() => onHover(null)}
@@ -266,6 +267,7 @@ function PartRow({
   dim: boolean;
   onHover: (key: string | null) => void;
 }) {
+  const { money } = useBalanceText();
   const body = (
     <>
       <span aria-hidden className={cx("size-2.5 shrink-0", swatch)} />
@@ -284,7 +286,7 @@ function PartRow({
         <span className="block text-sm font-semibold text-ink tabular-nums" data-testid="allocation-share">
           {formatShare(part.basisPoints, part.value)}
         </span>
-        <span className="mt-0.5 block text-xs text-muted tabular-nums">{formatMoney(part.value)}</span>
+        <span className="mt-0.5 block text-xs text-muted tabular-nums">{money(part.value)}</span>
       </span>
       {part.kind === "holding" ? (
         <ArrowUpRight
@@ -327,18 +329,18 @@ function PartRow({
 }
 
 /** What the cash is made of: all of it available, or how much is held for open orders and on hold. */
-function cashDescription(balance: VaultBalance): string {
+function cashDescription(balance: VaultBalance, money: (value: string) => string): string {
   const { available, held, onHold } = cashBreakdown(balance);
-  const pieces = [t("dashboard.allocation.part_available", { amount: formatMoney(available) })];
-  if (!isZero(held)) pieces.push(t("dashboard.allocation.part_held", { amount: formatMoney(held) }));
-  if (!isZero(onHold)) pieces.push(t("dashboard.allocation.part_on_hold", { amount: formatMoney(onHold) }));
+  const pieces = [t("dashboard.allocation.part_available", { amount: money(available) })];
+  if (!isZero(held)) pieces.push(t("dashboard.allocation.part_held", { amount: money(held) }));
+  if (!isZero(onHold)) pieces.push(t("dashboard.allocation.part_on_hold", { amount: money(onHold) }));
   return pieces.length === 1 ? t("dashboard.allocation.available") : pieces.join(" · ");
 }
 
 function EmptyParts() {
   return (
     <div
-      className="grid min-h-28 place-items-center border border-dashed border-border-strong/60 px-4 text-center"
+      className="grid min-h-28 place-items-center border border-dashed border-control px-4 text-center"
       data-testid="allocation-empty"
     >
       <div>
@@ -354,13 +356,12 @@ export function PortfolioAnalyticsSkeleton({ className }: { className?: string }
   return (
     <div className={cx(CARD, className)} role="status" aria-busy="true">
       <span className="sr-only">{t("dashboard.allocation.loading")}</span>
-      <div
+      <div ref={placeholderRef}
         aria-hidden
         className="grid gap-6 skeleton xl:grid-cols-[minmax(0,1fr)_minmax(0,1.15fr)] xl:gap-10"
       >
         <div>
-          <div className="flex items-center gap-3">
-            <div className="size-10 bg-surface-2" />
+          <div>
             <div className="space-y-2">
               <div className="h-4 w-24 bg-surface-2" />
               <div className="h-3 w-40 max-w-full bg-surface-2" />

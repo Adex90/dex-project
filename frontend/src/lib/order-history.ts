@@ -15,7 +15,7 @@
 import { toUnits } from "./decimal.ts";
 import { formatPrice } from "./market.ts";
 import { isTicker } from "./market-data.ts";
-import { mexicoCityFormat } from "./time.ts";
+import { MEXICO_CITY_LABEL, mexicoCityFormat } from "./time.ts";
 import { isNonNegative, isOneOf, isPositive, isRecord, isText } from "./vault.ts";
 import type { HistoryStatus, OrderHistory, OrderHistoryEntry, OrderSide, OrderType } from "../types/market.ts";
 
@@ -210,7 +210,7 @@ const DATE_PARTS = mexicoCityFormat(
     year: "numeric",
     hour: "numeric",
     minute: "2-digit",
-    hour12: true,
+    hourCycle: "h23",
   },
   "en-US",
 );
@@ -224,7 +224,7 @@ export function formatOrderTime(iso: string, now = Date.now()): string {
   };
   const p = parts(Date.parse(iso));
   const year = p.year !== parts(now).year ? `, ${p.year}` : "";
-  return `${p.month} ${p.day}${year} · ${p.hour}:${p.minute} ${p.dayPeriod}`;
+  return `${p.month} ${p.day}${year} · ${p.hour}:${p.minute}\u00a0${MEXICO_CITY_LABEL}`;
 }
 
 /** Whether the units of a fill are worth showing (a whole-unit asset's "10" or gold's "0.31"). */

@@ -46,7 +46,8 @@ A row that falls in two groups is listed under the first; `legal_marker` names b
 
 **Prototype-only modules**
 
-- Everything behind `NEXT_PUBLIC_MODULOS_PROTOTIPO`: invest, discover, asset, orders, calendar and investor profile, the fixed-term, currency and card sections, price alerts and savings plans. The time-range buttons on their charts stay in English too.
+- Everything behind `NEXT_PUBLIC_MODULOS_PROTOTIPO` except the currency card and converter: invest, discover, asset, orders, calendar and investor profile, the fixed-term and card sections, price alerts and savings plans. The time-range buttons on their charts stay in English too.
+- The currency card and converter are translated (`frontend/src/lib/i18n/fx.ts`). Their strings are newer than the CSV, so they are not in it.
 
 **Written by the server**
 

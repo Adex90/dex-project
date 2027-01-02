@@ -1,5 +1,6 @@
 import type { Metadata, Viewport } from "next";
 
+import { SkipLink } from "@/components/skip-link";
 import { t } from "@/lib/i18n";
 
 /**
@@ -19,6 +20,7 @@ export default function AdminLayout({ children }: { children: React.ReactNode })
   return (
     <div data-theme="grafito" className="min-h-dvh bg-bg text-ink">
       <meta name="robots" content="noindex" />
+      <SkipLink />
       {children}
     </div>
   );

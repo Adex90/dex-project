@@ -211,9 +211,9 @@ services:
       # The production SPEI participant (STP; DEPLOYMENT.md §10.9): all or nothing, never
       # with MODO_DEMO; a missing piece stops the service at startup. The key, its
       # passphrase and the certificate are Docker secrets (empty files: not configured).
-      # Without STP and without MODO_DEMO, withdrawals, SPEI transfers and account linking
-      # answer 503 and nothing is sent. The relay that forwards STP's notifications signs
-      # them with spei_webhook_secret, which STP_* requires.
+      # Without MODO_DEMO the server does not start without STP_*, SPEI_VERIFICACION_*,
+      # CORREO_* and ORACULO_*. The relay that forwards STP's notifications signs them with
+      # spei_webhook_secret, which STP_* requires.
       STP_URL_BASE: ${STP_URL_BASE:-}
       STP_URL_CONSULTA: ${STP_URL_CONSULTA:-}
       STP_EMPRESA: ${STP_EMPRESA:-}
@@ -221,12 +221,12 @@ services:
       STP_CLAVE_PRIVADA_PASS_FILE: /run/secrets/stp_private_key_passphrase
       STP_CERTIFICADO_PEM_FILE: /run/secrets/stp_certificate
       # Transactional email (password resets; DEPLOYMENT.md §10.10): all or nothing, never
-      # with MODO_DEMO. Without it, password reset answers 503.
+      # with MODO_DEMO. Required without it.
       CORREO_API_URL: ${CORREO_API_URL:-}
       CORREO_REMITENTE: ${CORREO_REMITENTE:-}
       CORREO_API_KEY_FILE: /run/secrets/email_api_key
       # The price oracle (gold and the dollar; DEPLOYMENT.md §10.13): all or nothing, never
-      # with MODO_DEMO. Without it and without MODO_DEMO, gold and dollar quotes answer 503.
+      # with MODO_DEMO. Required without it.
       ORACULO_PRECIOS_URL: ${ORACULO_PRECIOS_URL:-}
       ORACULO_MAX_ANTIGUEDAD_SEG: ${ORACULO_MAX_ANTIGUEDAD_SEG:-}
       ORACULO_PRECIOS_API_KEY_FILE: /run/secrets/price_oracle_api_key
@@ -281,6 +281,7 @@ services:
       args:
         # Inlined into the browser bundle at build time: one image per public origin.
         NEXT_PUBLIC_API_URL: https://${PUBLIC_HOST:?set PUBLIC_HOST}
+        NEXT_PUBLIC_SITE_URL: https://${PUBLIC_HOST:?set PUBLIC_HOST}
         NEXT_PUBLIC_COMPLIANCE_EMAIL: ${NEXT_PUBLIC_COMPLIANCE_EMAIL:-}
         # The frontend's half of MODULOS_PROTOTIPO, inlined at build time.
         NEXT_PUBLIC_MODULOS_PROTOTIPO: ${NEXT_PUBLIC_MODULOS_PROTOTIPO:-false}

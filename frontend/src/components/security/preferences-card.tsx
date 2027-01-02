@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ShieldCheck, SlidersHorizontal, Timer } from "lucide-react";
+import { ShieldCheck, Timer } from "lucide-react";
 
 import { Badge, Card, CardHeader, Skeleton, cx } from "@/components/ui/primitives";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -60,8 +60,6 @@ export function PreferencesCard({
   return (
     <Card data-testid="preferences-card">
       <CardHeader
-        icon={<SlidersHorizontal className="size-[18px]" aria-hidden />}
-        eyebrow={t("security.preferences")}
         title={t("security.session_security")}
       />
       <div className="divide-y divide-border">

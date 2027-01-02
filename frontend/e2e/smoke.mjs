@@ -153,6 +153,15 @@ const OUT = process.argv[2] ?? ".";
 mkdirSync(OUT, { recursive: true });
 
 const runId = Date.now();
+// The ISR's published annual rates on capital, in per cent (migrations 0021 and 0042).
+const PUBLISHED_ISR = { 2025: "0.5000", 2026: "0.9000", 2027: "0.6800" };
+// What the first pass's ISR contract leaves in the cash: its interest less the ISR, which depends on how
+// many days of its term fall in each year. Set when it is collected; the second pass builds on it.
+let isrNet = null;
+/** A second-pass amount of cash written without that net, as the app shows it. */
+const cashWith = (base) => formatAmount(toUnits(base) + isrNet);
+// While the two AUG1 buys are held the total is 0.00496 above that: 1.5504 at 1,612.40 is worth 2,499.86496
+// and cost 2,499.86, and with a fraction of a cent in the net that decides the rounding.
 const email = `e2e-${runId}@example.mx`;
 // Changed on the Security page at the end of the first pass: later sign-ins use the new one.
 let password = "austrian-school-1926";
@@ -186,6 +195,25 @@ async function focused(locator, timeout = 5_000) {
 }
 
 /** Signs in through the API, as another device would: a session of its own (named after `userAgent`). */
+/**
+ * The server does it, but the first good answer to a POST to `path` reaches the app unreadable. Returns
+ * what was sent. The drawer must then hold that request and offer only to send it again (lib/unresolved.ts).
+ */
+async function unreadableOnce(page, path) {
+  const sent = [];
+  let spoiled = false;
+  await page.route(`**${path}`, async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    sent.push(JSON.parse(route.request().postData() ?? "{}"));
+    const response = await route.fetch();
+    if (spoiled || !response.ok()) return route.fulfill({ response });
+    spoiled = true;
+    return route.fulfill({ response, body: "{}" });
+  });
+  return sent;
+}
+const oneKey = (sent) => sent.length === 2 && sent[1].idempotency_key === sent[0].idempotency_key;
+
 async function apiLogin(emailAddress, secret, userAgent) {
   const response = await fetch(`${API}/api/v1/auth/login`, {
     method: "POST",
@@ -413,12 +441,27 @@ async function streamStatus(page, status, timeout = 15_000) {
 /** The dashboard's main navigation (the sidebar from lg up, the bottom tab bar below). */
 const mainNav = (page) => page.getByRole("navigation", { name: "Principal" });
 
+/**
+ * On a phone an account page carries only the way back to the Account tab,
+ * which lists them all. Checks that here, goes there and returns the list.
+ */
+async function phoneAccountStrip(page) {
+  const strip = page.getByRole("navigation", { name: "Páginas de la cuenta" });
+  const back = page.getByTestId("back-to-account");
+  await back.waitFor();
+  check((await strip.count()) === 0, "on a phone the account page has no grid of links above it, only the way back");
+  await back.click();
+  await page.waitForURL("**/dashboard/account");
+  await strip.waitFor();
+  return strip;
+}
+
 /** Opens a dashboard tab from the main navigation and checks it is marked current. */
 async function openTab(page, name) {
   const link = mainNav(page).getByRole("link", { name, exact: true });
   await link.click();
   // The label is translated; the address is not.
-  const path = { Vault: "", Explorar: "/discover", Cuenta: "/account", Invertir: "/invest", Reserva: "/reserve", Transferencias: "/transfers", Documentos: "/documents", Impuestos: "/taxes", Beneficiarios: "/beneficiaries", Seguridad: "/security", Tesorería: "/treasury" }[name];
+  const path = { Bóveda: "", Explorar: "/discover", Cuenta: "/account", Invertir: "/invest", Reserva: "/reserve", Transferencias: "/transfers", Documentos: "/documents", Impuestos: "/taxes", Beneficiarios: "/beneficiaries", Seguridad: "/security", Tesorería: "/treasury" }[name];
   await page.waitForURL(`**/dashboard${path}`);
   check((await link.getAttribute("aria-current")) === "page", `the ${name} tab is the current page`);
 }
@@ -524,9 +567,29 @@ try {
       await page.click("button[type=submit]");
       await page.waitForURL("**/dashboard");
       check(true, "a verified client signs in straight to the dashboard (no onboarding detour)");
-      // The Vault home: 15,020.51 cash (the first pass's 15,000 and the 20.51 net interest of the contract it
-      // collected, the ISR withheld) plus 10,000 invested, under the reserve seal of the first pass's cut.
-      await page.getByTestId("vault-total").filter({ hasText: "25,020.51" }).waitFor();
+      // The Vault home: the cash (the first pass's 15,000 and the net interest of the contract it collected,
+      // the ISR withheld) plus 10,000 invested, under the reserve seal of the first pass's cut.
+      await page.getByTestId("vault-total").filter({ hasText: cashWith("25000.00") }).waitFor();
+      // Discreet mode masks the balances; it is kept for this tab only (no reload here: the reconnection
+      // checks below count this page's sockets).
+      await page.getByTestId("discreet-toggle").click();
+      await page.getByTestId("vault-total").filter({ hasText: "••••" }).waitFor();
+      const hiddenText = `${await page.getByTestId("vault-total").innerText()} ${await page.getByTestId("vault-holdings").innerText()}`;
+      check(
+        !/\$\s?[0-9]|[0-9],[0-9]{3}/.test(hiddenText) &&
+          (await page.evaluate(
+            () =>
+              (sessionStorage.getItem("synthetic-capital.discreet") ?? "").includes('"discreet":true') &&
+              !Object.keys(localStorage).some((k) => k.includes("discreet")),
+          )),
+        "discreet mode masks the total and the holdings, is kept for the tab and never reaches localStorage",
+      );
+      check(
+        (await page.locator("[data-previous]").evaluateAll((nodes) => nodes.filter((n) => /[0-9]/.test(n.dataset.previous ?? "")).length)) === 0,
+        "no amount from before stays in the page while discreet",
+      );
+      await page.getByTestId("discreet-toggle").click();
+      await page.getByTestId("vault-total").filter({ hasText: cashWith("25000.00") }).waitFor();
       await page.getByTestId("reserve-badge").and(page.locator("[data-status=verified]")).waitFor();
       check(
         // Case-blind: the seal is set in capitals by CSS, which innerText reports.
@@ -563,7 +626,7 @@ try {
       await page.route("**/api/v1/vault", (route) => route.abort());
       const otherDevice = await apiLogin(email, password);
       check((await apiDeposit(otherDevice, "1234.56")) === 201, "a deposit of 1,234.56 is made outside this browser");
-      await page.getByTestId("vault-total").filter({ hasText: "26,255.07" }).waitFor({ timeout: 5_000 });
+      await page.getByTestId("vault-total").filter({ hasText: cashWith("26234.56") }).waitFor({ timeout: 5_000 });
       check(true, "the total updates live, without a reload or a REST call");
       const spei = frames.find((m) => m.type === "spei.transfer");
       check(
@@ -571,7 +634,7 @@ try {
         `the deposit arrived as spei.transfer at a newer version (seq ${frames[0]?.seq} -> ${spei?.seq})`,
       );
       // The rest of the dashboard follows: the chart's cash reads the new balance.
-      await page.getByTestId("portfolio-chart").filter({ hasText: "16,255.07" }).waitFor({ timeout: 5_000 });
+      await page.getByTestId("portfolio-chart").filter({ hasText: cashWith("16234.56") }).waitFor({ timeout: 5_000 });
       check(true, "the cash chart follows the deposit");
       split = await expectedAllocation(otherDevice);
       await allocationShows(page, split);
@@ -583,10 +646,10 @@ try {
       await streamStatus(page, "reconnecting", 5_000);
       await streamStatus(page, "live");
       check(vaultSockets.length === 2, "after the server goes away (1001) the dashboard reconnects on its own");
-      await page.getByTestId("vault-total").filter({ hasText: "26,255.07" }).waitFor();
+      await page.getByTestId("vault-total").filter({ hasText: cashWith("26234.56") }).waitFor();
 
       await openTab(page, "Cuenta");
-      await page.getByTestId("vault-available").filter({ hasText: "16,255.07" }).waitFor();
+      await page.getByTestId("vault-available").filter({ hasText: cashWith("16234.56") }).waitFor();
       check(true, "the Account tab shows the cash balance, deposit included");
       check(vaultSockets.length === 2, "switching tabs keeps the same socket");
 
@@ -595,7 +658,7 @@ try {
       // position and the cash on screen can only follow the WebSocket (an
       // order's commit raises the vault's seq), never a write by the page.
       // -------------------------------------------------------------------
-      await openTab(page, "Vault");
+      await openTab(page, "Bóveda");
       await page.getByTestId("asset-list-empty").waitFor();
       await page.route("**/api/v1/vault", (route) => route.abort());
       const elsewhere = await apiOrder(otherDevice, { ticker: "AUG1", side: "buy", amount: "1250.00" });
@@ -655,7 +718,9 @@ try {
       expectFailure("/api/v1/market/order");
       await checkout.getByTestId("order-confirm").click();
       await checkout.getByRole("alert").filter({ hasText: "No podemos conectar con los servidores de Synthetic Capital" }).waitFor();
-      await checkout.getByTestId("order-confirm").click();
+      // The order is held: the drawer offers only to send that same one again.
+      check((await checkout.getByTestId("order-confirm").count()) === 0, "after a lost answer the drawer holds the order: no new one can be confirmed");
+      await checkout.getByTestId("unresolved-retry").click();
       const receipt = checkout.getByTestId("order-receipt");
       await receipt.waitFor();
       await page.unroute("**/api/v1/market/order");
@@ -679,21 +744,21 @@ try {
       const latest = frames.findLast((m) => m.type === "vault.snapshot");
       check(
         latest?.vault.holdings.some((h) => h.ticker === "AUG1" && h.shares === "1.55040000") === true &&
-          latest.vault.balance.available_cash === "13755.21000000",
-        "the WebSocket brings the position (1.5504: filled once) and the cash (13,755.21)",
+          toUnits(latest.vault.balance.available_cash) === toUnits("13734.70") + isrNet,
+        `the WebSocket brings the position (1.5504: filled once) and the cash (${cashWith("13734.70")})`,
       );
       await page.mouse.move(0, 0);
       await shot(page, "asset-desktop-position");
 
       // Refusals, as the API would answer them, show their reason in the drawer.
       await page.getByTestId("asset-buy").click();
-      await checkout.getByText("Available: $13,755.21").waitFor();
-      check(true, "the drawer offers the cash left after both buys ($13,755.21)");
+      await checkout.getByText(`Available: $${cashWith("13734.70")}`).waitFor();
+      check(true, `the drawer offers the cash left after both buys ($${cashWith("13734.70")})`);
       for (const key of ["5", "0", "0"]) await checkout.getByRole("button", { name: key, exact: true }).click();
       for (const [status, codigo, reason] of [
         [400, "VALIDACION", "Enter an amount in pesos, with at most two decimals."],
         [409, "CLAVE_IDEMPOTENCIA_REUTILIZADA", "Esta solicitud entra en conflicto con una operación anterior. Empieza de nuevo."],
-        [422, "SALDO_INSUFICIENTE", "Insufficient available balance in your vault."],
+        [422, "SALDO_INSUFICIENTE", "No tienes saldo disponible suficiente en tu bóveda."],
         [503, "MERCADO_NO_DISPONIBLE", "El mercado abre cuando se conecten los precios en vivo. No se colocó ninguna orden."],
       ]) {
         await page.route("**/api/v1/market/order", (route) =>
@@ -712,7 +777,7 @@ try {
       await page.getByTestId("asset-back").click();
       await page.waitForURL("**/dashboard");
       await goldRow.filter({ hasText: "1.5504" }).waitFor();
-      await page.getByTestId("vault-total").filter({ hasText: "26,255.07" }).waitFor();
+      await page.getByTestId("vault-total").filter({ hasText: cashWith("26234.56496") }).waitFor();
       check(vaultSockets.length === 2, "back on the Vault, the row reads 1.5504 and the total is unchanged");
       await page.mouse.move(0, 0);
       await shot(page, "vault-desktop-holding");
@@ -740,8 +805,8 @@ try {
           (await page.getByTestId("collections").locator("ul").evaluate((row) => row.scrollWidth > row.clientWidth + 200)),
         "on a phone the top movers and the collections are rows that swipe sideways, inside the page",
       );
-      await openTab(page, "Vault");
-      await page.getByTestId("vault-total").filter({ hasText: "26,255.07" }).waitFor();
+      await openTab(page, "Bóveda");
+      await page.getByTestId("vault-total").filter({ hasText: cashWith("26234.56496") }).waitFor();
       await page.getByTestId("portfolio-line").waitFor();
       await shot(page, "vault-mobile");
       await openTab(page, "Cuenta");
@@ -803,7 +868,7 @@ try {
       // On the phone: the holding's name opens its page, and "Máximo" in the
       // bottom sheet sells the whole position (REST for the vault blocked again).
       await page.route("**/api/v1/vault", (route) => route.abort());
-      await openTab(page, "Vault");
+      await openTab(page, "Bóveda");
       const goldLink = page.getByTestId("asset-row-link").filter({ hasText: "Tokenized gold" });
       await goldLink.waitFor();
       check(
@@ -848,7 +913,7 @@ try {
       await page.getByTestId("asset-back").click();
       await page.waitForURL("**/dashboard");
       await page.getByTestId("asset-list-empty").waitFor();
-      await page.getByTestId("vault-total").filter({ hasText: "26,255.07" }).waitFor();
+      await page.getByTestId("vault-total").filter({ hasText: cashWith("26234.56") }).waitFor();
       await page.unroute("**/api/v1/vault");
       check(vaultSockets.length === 2, "the sale empties the asset list live; the whole loop ran on one socket");
 
@@ -916,16 +981,20 @@ try {
       await withdrawContinue.click();
       const withdrawAmount = withdrawDrawer.getByTestId("withdraw-amount");
       await withdrawAmount.waitFor();
+      // "Max" is the cash rounded down to the cent (SPEI settles in cents); balances round to the nearest.
+      const spendable = toUnits("16134.56") + isrNet;
+      const withdrawMax = spendable - (spendable % 1_000_000n);
       check(
-        (await withdrawDrawer.getByTestId("withdraw-available").innerText()) === "$16,155.07" &&
+        (await withdrawDrawer.getByTestId("withdraw-available").innerText()) === `$${cashWith("16134.56")}` &&
           (await withdrawDrawer.getByTestId("withdraw-held").innerText()).startsWith("$100.00 apartados por tus órdenes abiertas") &&
           !(await withdrawContinue.isEnabled()) &&
           (await withdrawAmount.evaluate((el) => el === document.activeElement)),
-        "the amount step offers only the available 16,155.07 (the 100.00 the limit buy holds stays), takes the keyboard's focus, and needs an amount",
+        `the amount step offers only the available ${cashWith("16134.56")} (the 100.00 the limit buy holds stays), takes the keyboard's focus, and needs an amount`,
       );
       await withdrawDrawer.getByTestId("withdraw-max").click();
-      check((await withdrawAmount.inputValue()) === "16,155.07", "Max enters all the available cash, and nothing held");
-      await withdrawAmount.fill("16155.08");
+      // The entry field drops trailing zeros: 16,156.30 reads "16,156.3".
+      check((await withdrawAmount.inputValue()) === formatAmount(withdrawMax).replace(/\.?0+$/, ""), "Max enters all the available cash, and nothing held");
+      await withdrawAmount.fill(formatAmount(withdrawMax + 1_000_000n).replaceAll(",", ""));
       check(
         (await withdrawDrawer.getByTestId("withdraw-amount-hint").innerText()).includes("Es más que tu efectivo disponible") &&
           !(await withdrawContinue.isEnabled()),
@@ -945,8 +1014,8 @@ try {
           withdrawSummary.includes("BBVA México •••• 1234") &&
           withdrawSummary.includes(holder) &&
           withdrawSummary.includes("$0.00") &&
-          (await withdrawDrawer.getByTestId("withdraw-after").innerText()).includes("$14,904.57"),
-        "Review: 1,250.50 to BBVA México •••• 1234 in the client's name, no fee, 14,904.57 left",
+          (await withdrawDrawer.getByTestId("withdraw-after").innerText()).includes(`$${cashWith("14884.06")}`),
+        `Review: 1,250.50 to BBVA México •••• 1234 in the client's name, no fee, ${cashWith("14884.06")} left`,
       );
       const confirmWithdrawal = withdrawDrawer.getByTestId("withdraw-confirm");
       await page.mouse.move(0, 0);
@@ -1006,12 +1075,27 @@ try {
         "a wrong password is refused: 4 tries left before the lockout, the field cleared and focused again",
       );
       await shot(page, "step-up-refused-desktop", { fullPage: false });
+      const withdrawSent = await unreadableOnce(page, "/api/v1/wealth/withdraw");
       await stepUpPassword.fill(password);
       await stepUp.getByTestId("step-up-submit").click();
       await stepUp.waitFor({ state: "detached" });
       check(true, "the right password closes the check, and the same withdrawal goes on by itself");
+      // Its receipt cannot be read: closing the drawer and opening it again does not start another one.
+      await withdrawDrawer.getByTestId("unresolved").waitFor();
+      await page.keyboard.press("Escape");
+      await withdrawDrawer.waitFor({ state: "detached" });
+      await withdrawOpen.click();
+      await withdrawDrawer.getByTestId("unresolved").waitFor();
+      check(
+        (await withdrawDrawer.getByTestId("unresolved-summary").innerText()).includes("$1,250.50 MXN → BBVA México •••• 1234") &&
+          (await withdrawDrawer.getByTestId("withdraw-confirm").count()) === 0,
+        "an unreadable receipt holds the withdrawal, also after reopening: only that one can be sent",
+      );
+      await withdrawDrawer.getByTestId("unresolved-retry").click();
       const withdrawReceipt = withdrawDrawer.getByTestId("withdraw-receipt");
       await withdrawReceipt.waitFor();
+      await page.unroute("**/api/v1/wealth/withdraw");
+      check(oneKey(withdrawSent), "the retry sends the same withdrawal with the same idempotency key: it left once");
       const trackingKey = await withdrawDrawer.getByTestId("withdraw-tracking-key").locator("dd").innerText();
       check(
         (await withdrawReceipt.getAttribute("data-status")) === "processing" &&
@@ -1020,8 +1104,8 @@ try {
         `the receipt says processing, with the SPEI tracking key (${trackingKey})`,
       );
       // The vault's socket brings the new balance: the amount left the available cash at once.
-      await page.getByTestId("vault-available").filter({ hasText: "14,904.57" }).waitFor();
-      check(true, "the withdrawal leaves the available cash at once (14,904.57), pushed by the vault's socket");
+      await page.getByTestId("vault-available").filter({ hasText: cashWith("14884.06") }).waitFor();
+      check(true, `the withdrawal leaves the available cash at once (${cashWith("14884.06")}), pushed by the vault's socket`);
       await shot(page, "withdraw-receipt-desktop", { fullPage: false });
       await withdrawDrawer.getByTestId("withdraw-done").click();
       await withdrawDrawer.waitFor({ state: "detached" });
@@ -1172,7 +1256,7 @@ try {
       const cepLink = cep.getByTestId("cep-link");
       const cepFields = flat(await cep.getByTestId("cep-fields").innerText());
       check(
-        (await inspector.getByTestId("inspector-title").innerText()) === "Deposit from JUAN PEREZ LOPEZ" &&
+        (await inspector.getByTestId("inspector-title").innerText()) === "Depósito de JUAN PEREZ LOPEZ" &&
           (await steps()) === "initiated:done sent:done settled:done" &&
           (await cep.getAttribute("data-available")) === "true" &&
           (await cepLink.getAttribute("href")) === "https://www.banxico.org.mx/cep/" &&
@@ -1287,19 +1371,30 @@ try {
         "the security log lists the clarification's steps, newest first",
       );
 
-      // On a phone: Transfers in ink in the account pages' strip (eight links, two by two), the list fits,
-      // and the inspector is a sheet along the bottom.
+      // On a phone: the list fits and Transfers offers the way back to the Account tab, whose list of pages
+      // is eight links in two rows of four; the inspector is a sheet along the bottom.
       await mainNav(page).getByRole("link", { name: "Transferencias", exact: true }).click();
       await page.waitForURL("**/dashboard/transfers");
       await page.getByTestId("transfer-row").first().waitFor();
       await page.setViewportSize({ width: 390, height: 844 });
-      const strip = page.getByRole("navigation", { name: "Páginas de la cuenta" });
+      check(
+        await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+        "on a phone the transfers list fits the width",
+      );
+      const strip = await phoneAccountStrip(page);
       const transfersLink = strip.getByRole("link", { name: "Transferencias" });
       await transfersLink.waitFor();
       const stripBox = await strip.boundingBox();
-      const profileBox = await strip.getByRole("link", { name: "Perfil de inversión" }).boundingBox();
-      const securityBox = await strip.getByRole("link", { name: "Seguridad" }).boundingBox();
-      const lastBox = await strip.getByRole("link", { name: "Notificaciones" }).boundingBox();
+      const boxes = await Promise.all((await strip.getByRole("link").all()).map((link) => link.boundingBox()));
+      const rows = [boxes.slice(0, 4), boxes.slice(4)];
+      // A row's links fill the strip but for the two borders and the gaps between them.
+      const full = (row) =>
+        row.length === 4 &&
+        row.every((box) => Math.abs(box.y - row[0].y) <= 2) &&
+        Math.abs(row.reduce((sum, box) => sum + box.width, 0) - (stripBox.width - 5)) <= 2;
+      const cut = await strip
+        .getByRole("link")
+        .evaluateAll((links) => links.filter((a) => [...a.querySelectorAll("span")].some((l) => l.scrollWidth > l.clientWidth)).length);
       check(
         JSON.stringify(await strip.getByRole("link").allInnerTexts()) ===
           JSON.stringify([
@@ -1312,17 +1407,16 @@ try {
             "Seguridad",
             "Notificaciones",
           ]) &&
-          (await settledStyle(transfersLink, "backgroundColor")) === INK &&
           stripBox !== null &&
-          lastBox !== null &&
-          securityBox !== null &&
-          profileBox !== null &&
-          securityBox.y > profileBox.y + 2 &&
-          Math.abs(lastBox.y - securityBox.y) <= 2 &&
-          Math.abs(securityBox.width + lastBox.width - (stripBox.width - 1)) <= 2 &&
+          rows.every(full) &&
+          rows[1][0].y > rows[0][0].y + 2 &&
+          cut === 0 &&
           (await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)),
-        "on a phone the account pages' strip has Transfers in ink and four full rows, Security beside Notifications on the last; the list fits",
+        "on a phone the Account tab's list of pages is two full rows of four, with no label cut",
       );
+      await transfersLink.click();
+      await page.waitForURL("**/dashboard/transfers");
+      await page.getByTestId("transfer-row").first().waitFor();
       await shot(page, "transfers-phone");
       await withdrawalListed.click();
       await inspector.and(page.locator("[data-status=ready]")).waitFor();
@@ -1794,7 +1888,7 @@ try {
       const accountUsd = page.getByTestId("account-usd");
       await accountUsd.waitFor();
       check(
-        (await accountUsd.innerText()).includes("$0.00") && (await accountUsd.innerText()).includes("No dollars yet"),
+        (await accountUsd.innerText()).includes("$0.00") && (await accountUsd.innerText()).includes("Aún no tienes dólares"),
         "the Account page shows the dollars beside the pesos: none yet",
       );
       const pesosBeforeFx = (await asFxClient("/api/v1/vault")).balance.available_cash;
@@ -1816,8 +1910,8 @@ try {
           (await fxQuotePanel.getByTestId("fx-ask").innerText()) === showRate(ask) &&
           (await fxQuotePanel.getByTestId("fx-bid").innerText()) === showRate(bid) &&
           (await fxQuotePanel.getByTestId("fx-spread").innerText()) ===
-            `${(Number(spreadBps) / 100).toFixed(2)}% / side` &&
-          /^Quote holds \d+s$/.test(await fxQuotePanel.getByTestId("fx-countdown").innerText()),
+            `${(Number(spreadBps) / 100).toFixed(2)}% / lado` &&
+          /^Cotización vigente \d+ s$/.test(await fxQuotePanel.getByTestId("fx-countdown").innerText()),
         `the live quote: mid ${showRate(mid)}, ${showRate(ask)} to buy a dollar and ${showRate(bid)} to sell one (${spreadBps} bps a side), and how long it holds`,
       );
 
@@ -1825,7 +1919,7 @@ try {
       const fxAmount = fxDrawer.getByTestId("fx-amount");
       const fxConfirm = fxDrawer.getByTestId("fx-confirm");
       await fxAmount.fill("99999999");
-      await fxDrawer.getByTestId("fx-amount-error").filter({ hasText: "more than your available MXN" }).waitFor();
+      await fxDrawer.getByTestId("fx-amount-error").filter({ hasText: "disponible en MXN" }).waitFor();
       check(await fxConfirm.isDisabled(), "more pesos than available are refused before anything is sent");
       await fxAmount.fill("1000");
       const usdBought = (100_000n * 10_000n) / ask;
@@ -1834,20 +1928,28 @@ try {
       check(
         (await fxDrawer.getByTestId("fx-debit").innerText()) === "$1,000.00 MXN" &&
           (await fxDrawer.getByTestId("fx-credit").innerText()) === `$${showCents(usdBought)} USD` &&
-          (await fxDrawer.getByTestId("fx-rate").innerText()) === `${showRate(ask)} MXN per USD` &&
-          (await fxDrawer.getByTestId("fx-spread-cost").innerText()) === `${formatAmount(buyCost * 100n, 4)} MXN`,
+          (await fxDrawer.getByTestId("fx-rate").innerText()) === `${showRate(ask)} MXN por USD` &&
+          (await fxDrawer.getByTestId("fx-spread-cost").innerText()) === `$${formatAmount(buyCost * 100n, 4)} MXN`,
         `1,000.00 MXN buys ${showCents(usdBought)} USD at ${showRate(ask)}, rounded down to the cent; the spread costs ${formatAmount(buyCost * 100n, 4)} MXN against the mid`,
       );
       await shot(page, "fx-drawer", { fullPage: false });
+      const fxSent = await unreadableOnce(page, "/api/v1/wealth/fx/convert");
       await fxConfirm.click();
+      await fxDrawer.getByTestId("unresolved").waitFor();
+      await page.keyboard.press("Escape");
+      await fxDrawer.waitFor({ state: "detached" });
+      await page.getByTestId("account-fx-convert").click();
+      await fxDrawer.getByTestId("unresolved-retry").click();
       const fxReceipt = fxDrawer.getByTestId("fx-receipt");
       await fxReceipt.waitFor();
+      await page.unroute("**/api/v1/wealth/fx/convert");
+      check(oneKey(fxSent), "a conversion with an unreadable receipt, reopened and sent again, keeps its idempotency key");
       const pesosAfterBuy = toUnits(pesosBeforeFx) - toUnits("1000");
       check(
         (await fxReceipt.getByTestId("fx-receipt-debit").innerText()) === "$1,000.00 MXN" &&
           (await fxReceipt.getByTestId("fx-receipt-credit").innerText()) === `$${showCents(usdBought)} USD` &&
-          (await fxReceipt.getByTestId("fx-receipt-rate").innerText()) === `${showRate(ask)} MXN per USD` &&
-          (await fxReceipt.getByTestId("fx-receipt-spread").innerText()) === `${formatAmount(buyCost * 100n, 4)} MXN` &&
+          (await fxReceipt.getByTestId("fx-receipt-rate").innerText()) === `${showRate(ask)} MXN por USD` &&
+          (await fxReceipt.getByTestId("fx-receipt-spread").innerText()) === `$${formatAmount(buyCost * 100n, 4)} MXN` &&
           (await fxReceipt.getByTestId("fx-receipt-usd").innerText()) === `$${showCents(usdBought)} USD` &&
           (await fxReceipt.getByTestId("fx-receipt-mxn").innerText()) === `$${formatAmount(pesosAfterBuy, 2)} MXN`,
         "the receipt at once: what left and arrived, the rate, the spread's cost and both balances now",
@@ -1866,14 +1968,14 @@ try {
       await accountUsd.filter({ hasText: `$${showCents(usdBought)}` }).waitFor();
       await page.getByText("Convertido a USD", { exact: true }).first().waitFor();
       check(
-        (await accountUsd.innerText()).includes(`≈ ${formatMoney(vaultAfterBuy.usd_cash_mxn)} MXN at the mid rate`) &&
+        (await accountUsd.innerText()).includes(`≈ ${formatMoney(vaultAfterBuy.usd_cash_mxn)} MXN al tipo medio`) &&
           (await page.getByTestId("account-fx-mid").innerText()) === showRate(mid),
         "the Account page follows live: the dollars, their worth at the mid rate, and the peso side in the ledger",
       );
       await shot(page, "account-currencies");
 
       // And back from the Vault: 20 dollars to pesos at the bid, rounded down to the cent.
-      await openTab(page, "Vault");
+      await openTab(page, "Bóveda");
       const vaultUsd = page.getByTestId("vault-usd");
       await vaultUsd.filter({ hasText: showCents(usdBought) }).waitFor();
       await page.getByTestId("vault-fx-convert").click();
@@ -1886,8 +1988,8 @@ try {
       check(
         (await fxDrawer.getByTestId("fx-debit").innerText()) === "$20.00 USD" &&
           (await fxDrawer.getByTestId("fx-credit").innerText()) === `$${showCents(pesosBack)} MXN` &&
-          (await fxDrawer.getByTestId("fx-rate").innerText()) === `${showRate(bid)} MXN per USD` &&
-          (await fxDrawer.getByTestId("fx-spread-cost").innerText()) === `${formatAmount(sellCost * 100n, 4)} MXN`,
+          (await fxDrawer.getByTestId("fx-rate").innerText()) === `${showRate(bid)} MXN por USD` &&
+          (await fxDrawer.getByTestId("fx-spread-cost").innerText()) === `$${formatAmount(sellCost * 100n, 4)} MXN`,
         `20.00 USD bring ${showCents(pesosBack)} MXN at ${showRate(bid)}; the spread costs ${formatAmount(sellCost * 100n, 4)} MXN`,
       );
       await fxConfirm.click();
@@ -1994,7 +2096,7 @@ try {
       // verified by the browser (the inventory rehashed here too); and the
       // gold in the Tax Center and its CSV.
       // ---------------------------------------------------------------------
-      await openTab(page, "Vault");
+      await openTab(page, "Bóveda");
       const goldCard = page.getByTestId("gold-card");
       await goldCard.getByTestId("gold-fee").waitFor();
       // Prices in steps of 0.0001 a gram (rateSteps reads them), pesos in cents, gold in micrograms.
@@ -2064,9 +2166,40 @@ try {
         `1,000.00 MXN buys ${showMg(ugBought)} of fine gold at ${showPrice(goldAsk)} a gram, rounded down to the microgram; the spread costs ${showCost(goldBuyCost)} against the mid`,
       );
       await shot(page, "gold-buy-drawer", { fullPage: false });
+      // A purchase that never reaches the server can be left behind on purpose, and the next one is new.
+      let lostKey = "";
+      await page.route("**/api/v1/ifpe/oro/convertir", async (route) => {
+        if (route.request().method() !== "POST") return route.continue();
+        lostKey = JSON.parse(route.request().postData()).idempotency_key;
+        return route.abort("connectionreset");
+      });
+      expectFailure("/api/v1/ifpe/oro/convertir");
       await goldConfirm.click();
+      await goldDrawer.getByTestId("unresolved-other").click();
+      check(
+        (await goldDrawer.getByTestId("unresolved-warning").innerText()).includes("puede haberse realizado"),
+        "a different operation is offered only with the warning that the held one may have gone through",
+      );
+      await goldDrawer.getByTestId("unresolved-discard").click();
+      await page.unroute("**/api/v1/ifpe/oro/convertir");
+      check((await goldAmount.inputValue()) === "" && (await goldConfirm.isDisabled()), "starting over clears the amount");
+      await goldAmount.fill("1000");
+      await goldDrawer.getByTestId("gold-credit").filter({ hasText: "mg" }).waitFor();
+      const goldSent = await unreadableOnce(page, "/api/v1/ifpe/oro/convertir");
+      await goldConfirm.click();
+      await goldDrawer.getByTestId("unresolved").waitFor();
+      await page.keyboard.press("Escape");
+      await goldDrawer.waitFor({ state: "detached" });
+      await goldCard.getByTestId("gold-buy").click();
+      await goldDrawer.getByTestId("unresolved").waitFor();
+      check((await goldConfirm.count()) === 0, "a purchase with an unreadable receipt is held, also after reopening: no second one can start");
+      await shot(page, "gold-buy-held", { fullPage: false });
+      await goldDrawer.getByTestId("unresolved-retry").click();
       const goldReceipt = goldDrawer.getByTestId("gold-receipt");
       await goldReceipt.waitFor();
+      await page.unroute("**/api/v1/ifpe/oro/convertir");
+      check(oneKey(goldSent), "the retry sends the same purchase with the same idempotency key");
+      check(lostKey !== "" && goldSent[0].idempotency_key !== lostKey, "the purchase started after leaving one behind has its own key");
       check(
         (await goldDrawer.getAttribute("data-step")) === "done" &&
           (await goldReceipt.getByTestId("gold-receipt-mg").innerText()) === `+${showMg(ugBought)}` &&
@@ -2087,15 +2220,15 @@ try {
       await goldDrawer.getByTestId("gold-done").click();
       await goldDrawer.waitFor({ state: "detached" });
       await goldCard.getByTestId("gold-mg").filter({ hasText: showMg(ugBought) }).waitFor();
-      const usdOfGold =
-        (toUnits(vaultWithGold.gold_mxn) * 10_000n) / rateSteps(vaultWithGold.usd_mxn_rate) / 1_000_000n;
       check(
         (await goldCard.getByTestId("gold-grams").innerText()) === formatGrams(mgText(ugBought)) &&
           (await goldCard.getByTestId("gold-value-mxn").innerText()) === formatMoney(vaultWithGold.gold_mxn) &&
-          (await goldCard.getByTestId("gold-value-usd").innerText()) === formatMoney(usdOfGold * 1_000_000n) &&
+          (await goldCard.getByTestId("gold-value-usd").count()) === 0 &&
+          (await goldCard.getByTestId("gold-liquidation").innerText()).includes("al precio de venta") &&
+          /^[\d,]+\.\d{3} mg$/.test(await goldCard.getByTestId("gold-month-fee").locator("span").last().innerText()) &&
           (await goldCard.getByTestId("gold-sell").isEnabled()) &&
           (await goldCard.getByTestId("gold-pay").isEnabled()),
-        `the gold card follows live: ${formatGrams(mgText(ugBought))}, ${formatMoney(vaultWithGold.gold_mxn)} MXN and about ${formatMoney(usdOfGold * 1_000_000n)} USD at the mid rates`,
+        `the gold card follows live: ${formatGrams(mgText(ugBought))}, ${formatMoney(vaultWithGold.gold_mxn)} MXN at the mid price, what selling now would pay and the month's fee, with no dollar figure`,
       );
       const goldSplit = await expectedAllocation(fxToken);
       await allocationShows(page, goldSplit);
@@ -2201,11 +2334,16 @@ try {
           (await payDrawer.isVisible()),
         `Pay first asks to confirm it's you, naming the payment, the account and the gold it sells (${payWaiting})`,
       );
+      const paySent = await unreadableOnce(page, "/api/v1/wealth/gold/pay-spei");
       await payCheck.getByTestId("step-up-password").fill(password);
       await payCheck.getByTestId("step-up-submit").click();
       await payCheck.waitFor({ state: "detached" });
+      await payDrawer.getByTestId("unresolved").waitFor();
+      await payDrawer.getByTestId("unresolved-retry").click();
       const payReceipt = payDrawer.getByTestId("gold-pay-receipt");
       await payReceipt.waitFor();
+      await page.unroute("**/api/v1/wealth/gold/pay-spei");
+      check(oneKey(paySent), "a payment with an unreadable receipt is sent again with the same idempotency key: paid once");
       const goldPayment = sql(
         `SELECT o.clave_rastreo || '|' || o.monto || '|' || o.beneficiario_clabe || '|' || o.cuenta_vinculada_id || '|' || c.monto_mg || '|' || p.excedente_mxn
            FROM ifpe.pagos_oro_spei p
@@ -2316,7 +2454,7 @@ try {
           (await trusts.first().getAttribute("data-folio")) === goldInventory.fideicomisos[0].folio_fideicomiso &&
           JSON.stringify(barSerials) ===
             JSON.stringify(goldInventory.lingotes.slice(0, 50).map((b) => b.numero_serie)) &&
-          (await goldCustody.getByText("Demo trust", { exact: true }).count()) ===
+          (await goldCustody.getByText("Fideicomiso de demostración", { exact: true }).count()) ===
             (goldInventory.lingotes.some((b) => b.es_demostracion) ? 1 : 0),
         `the browser checks the list of bars against the cut: ${goldInventory.fideicomisos.length} trust (folio ${goldInventory.fideicomisos[0]?.folio_fideicomiso}), ${barSerials.length} numbered bars listed, demo bars called so`,
       );
@@ -2674,7 +2812,7 @@ try {
       // Migration 0037: the legal representative (a treasury admin) acts for the company from their own
       // sign-in: "Operate as this company" opens the company's vault with a banner naming the company and
       // the role; on Agreements, they accept the account agreement for the company (behind the check) and
-      // download the signed copy; "Back to my own vault" ends it.
+      // download the signed copy; "Volver a mi propia bóveda" ends it.
       const actingPage = await devicePage("acting");
       // While the tab acts for the company, every signed-in API call carries X-Empresa-Id but the person's own
       // session (/yo, /auth/*): a call the backend does not make for a company is refused, never made as the
@@ -2715,6 +2853,12 @@ try {
       await actingPage.waitForURL("**/dashboard");
       const banner = actingPage.getByTestId("acting-for-banner");
       await banner.and(actingPage.locator("[data-role=ADMIN_TESORERIA]")).waitFor();
+      const switcher = actingPage.getByTestId("context-switcher");
+      check(
+        (await switcher.getByTestId("context-company").getAttribute("aria-pressed")) === "true" &&
+          (await switcher.getByTestId("context-person").getAttribute("aria-pressed")) === "false",
+        "the context switcher shows the company pressed while acting for it",
+      );
       check(
         flat(await banner.innerText()).includes(`Actuando por ${razonSocial}`) &&
           flat(await banner.innerText()).includes("Todo: pagos, conversiones, roles"),
@@ -2805,7 +2949,7 @@ try {
 
     // Landing page with live reserve.
     await page.goto(BASE);
-    await page.getByText("Reserve ratio").waitFor();
+    await page.getByText("Razón de reserva").waitFor();
     await shot(page, "landing");
     check(await page.getByText("100%").first().isVisible(), "landing shows the live 100% reserve ratio");
     // LIC art. 105: only a credit institution may call itself a bank. The
@@ -2814,9 +2958,9 @@ try {
     const description = (await page.locator('meta[name="description"]').getAttribute("content")) ?? "";
     check(
       !/\b(bank|banking|banco|banca)\b/i.test(`${landingText}\n${description}`) &&
-        landingText.includes("Custody Vault & Treasury".toUpperCase()) &&
+        landingText.includes("Bóveda de Custodia Patrimonial y Tesorería".toUpperCase()) &&
         landingText.includes("Bóveda de Custodia Patrimonial y Tesorería") &&
-        description.includes("Custody Vault & Treasury"),
+        description.includes("Bóveda de Custodia Patrimonial y Tesorería"),
       "the landing and its metadata present a custody vault and treasury, never a bank",
     );
 
@@ -2864,7 +3008,7 @@ try {
     check(true, "the vault stream is live for a new account (snapshot at version 0)");
     // The Vault home offers no CLABE to deposit to: the bank would return the transfer.
     check(
-      (await mainNav(page).getByRole("link", { name: "Vault", exact: true }).getAttribute("aria-current")) === "page",
+      (await mainNav(page).getByRole("link", { name: "Bóveda", exact: true }).getAttribute("aria-current")) === "page",
       "the dashboard opens on the Vault tab",
     );
     await page.getByTestId("vault-deposit-locked").waitFor();
@@ -2873,7 +3017,7 @@ try {
 
     await openTab(page, "Cuenta");
     await page.getByTestId("vault-available").filter({ hasText: "0.00" }).waitFor();
-    check(await page.getByText("100% Fully Backed in Custody").isVisible(), "vault shows the 100% backed badge");
+    check(await page.getByText("100% respaldado en custodia").isVisible(), "vault shows the 100% backed badge");
     check(
       (await page.getByTestId("deposit-locked").getAttribute("aria-disabled")) === "true",
       "deposit control is disabled until verified",
@@ -3252,6 +3396,11 @@ try {
     await copy.click();
     await copy.filter({ hasText: "¡Copiada!" }).waitFor();
     check(true, "Copy CLABE confirms the copy");
+    check(
+      (await page.getByTestId("spei-beneficiary").innerText()).trim().split(" ").length >= 2 &&
+        /^SPEI 24\/7 · Sin comisión$/.test(await page.getByTestId("spei-terms").innerText()),
+      "the deposit slip names who receives the money and says SPEI is round the clock with no fee",
+    );
     check((await page.getByTestId("asset-list-empty").count()) === 1, "the asset list shows its empty state");
     check(
       (await page.getByTestId("asset-list-discover").getAttribute("href")) === "/dashboard/discover",
@@ -3259,6 +3408,8 @@ try {
     );
 
     await openTab(page, "Cuenta");
+    // The address changes while the page's loading screen can still be up: counting then would see neither button.
+    await page.getByTestId("vault-available").waitFor();
     check((await page.getByTestId("deposit-locked").count()) === 0, "deposit control is unlocked");
     check(
       (await page.getByTestId("withdraw-locked").count()) === 0 &&
@@ -3273,7 +3424,7 @@ try {
     // Demo SPEI deposit.
     await page.getByRole("button", { name: /Agregar fondos/ }).click();
     await page.fill("#demo-amount", "25,000");
-    await page.getByRole("button", { name: "Deposit", exact: true }).click();
+    await page.getByRole("button", { name: "Depositar", exact: true }).click();
     await page.getByTestId("vault-available").filter({ hasText: "25,000.00" }).waitFor();
     check(true, "simulated deposit credits the vault");
 
@@ -3431,7 +3582,7 @@ try {
     await shot(page, "dashboard-account");
 
     // The Vault home after it all: 15,000 cash and 10,000 invested, and the cash line drawn in yellow.
-    await openTab(page, "Vault");
+    await openTab(page, "Bóveda");
     await page.getByRole("button", { name: "Actualizar saldos" }).click();
     await page.getByTestId("vault-total").filter({ hasText: "25,000" }).waitFor();
     const line = page.getByTestId("portfolio-line");
@@ -3503,8 +3654,8 @@ try {
       "AUG1 shows its quote ($1,612.40, +0.84%) and says the prices are simulated",
     );
     check(
-      (await mainNav(page).getByRole("link", { name: "Vault", exact: true }).getAttribute("aria-current")) === "page" &&
-        (await page.getByRole("heading", { level: 1 }).innerText()) === "Vault",
+      (await mainNav(page).getByRole("link", { name: "Bóveda", exact: true }).getAttribute("aria-current")) === "page" &&
+        (await page.getByRole("heading", { level: 1 }).innerText()) === "Bóveda",
       "an asset's page belongs to the Vault (current tab and title)",
     );
     check(await page.getByRole("button", { name: "Sell", exact: true }).isDisabled(), "Sell is disabled without a position");
@@ -3868,7 +4019,7 @@ try {
     await listing(TRENDING);
 
     // The Vault: the open limit buy sits above the assets, with the cash it holds.
-    await openTab(page, "Vault");
+    await openTab(page, "Bóveda");
     const openOrders = page.getByTestId("open-orders");
     const openRows = openOrders.getByTestId("open-order");
     const limitRow = openRows.filter({ hasText: "Limit buy" });
@@ -3950,7 +4101,7 @@ try {
     await page.waitForURL("**/dashboard/asset/STSLA");
     await page.getByTestId("asset-detail").getByText("0.2264 STSLA", { exact: true }).waitFor();
     check(
-      (await assetBack.getAttribute("href")) === "/dashboard" && /volver a vault/i.test(await assetBack.innerText()),
+      (await assetBack.getAttribute("href")) === "/dashboard" && /volver a bóveda/i.test(await assetBack.innerText()),
       "opened from the Vault's holdings, the asset's Back link returns to the Vault",
     );
     await page.getByRole("button", { name: "Sell", exact: true }).click();
@@ -4235,6 +4386,12 @@ try {
         (await viewer.getByTestId("statement-entries").locator("tbody tr").count()) === statement.entries.length,
       "the viewer shows the statement's folio, closing balance, every movement and $0.00 in commissions",
     );
+    const pdfInfo = viewer.getByTestId("document-pdf-info");
+    await pdfInfo.waitFor();
+    check(
+      /^PDF · \d+ páginas? · [\d.]+ (KB|MB)$/.test(await pdfInfo.innerText()),
+      `before downloading, the viewer says what the statement's PDF holds: ${await pdfInfo.innerText()}`,
+    );
     await page.emulateMedia({ media: "print" });
     const statementPdf = await page.pdf({ path: `${OUT}/account-statement.pdf`, format: "A4" });
     await page.emulateMedia({ media: null });
@@ -4254,9 +4411,14 @@ try {
     await page.waitForURL((url) => url.pathname === "/dashboard/documents" && url.search === "");
     check(true, "Escape closes the viewer, and the address returns to the inbox");
 
-    // On a phone: the account pages as a strip of links, the viewer full screen.
+    // On a phone: the way back to the Account tab and its list of pages; the viewer full screen.
     await page.setViewportSize({ width: 390, height: 844 });
-    const accountPages = page.getByRole("navigation", { name: "Páginas de la cuenta" });
+    check(
+      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
+      "the inbox fits a phone's width",
+    );
+    await shot(page, "documents-phone");
+    const accountPages = await phoneAccountStrip(page);
     const documentsLink = accountPages.getByRole("link", { name: "Documentos" });
     await documentsLink.waitFor();
     check(
@@ -4270,17 +4432,11 @@ try {
           "Perfil de inversión",
           "Seguridad",
           "Notificaciones",
-        ]) &&
-        (await documentsLink.getAttribute("aria-current")) === "page" &&
-        (await settledStyle(documentsLink, "backgroundColor")) === INK &&
-        (await mainNav(page).getByRole("link").count()) === 5,
-      "on a phone the account pages are a strip of links, Documents in ink while current; the tab bar keeps its five tabs",
+        ]) && (await mainNav(page).getByRole("link").count()) === 5,
+      "on a phone the Account tab lists the account pages; the tab bar keeps its five tabs",
     );
-    check(
-      await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth),
-      "the inbox fits a phone's width",
-    );
-    await shot(page, "documents-phone");
+    await documentsLink.click();
+    await page.waitForURL("**/dashboard/documents");
     await docRows.and(page.locator("[data-kind=trade_confirmation]")).first().click();
     await viewer.getByTestId("document-screen").waitFor();
     // Measured once the sheet has slid into place.
@@ -4533,14 +4689,11 @@ try {
     await fetch(`${API}/api/v1/auth/logout`, { method: "POST", headers: { authorization: `Bearer ${otherDevice}` } });
 
     await page.setViewportSize({ width: 390, height: 844 });
-    const beneficiariesLink = page
-      .getByRole("navigation", { name: "Páginas de la cuenta" })
-      .getByRole("link", { name: "Beneficiarios" });
-    await beneficiariesLink.waitFor();
+    await page.getByTestId("back-to-account").waitFor();
     check(
-      (await beneficiariesLink.getAttribute("aria-current")) === "page" &&
+      (await page.getByRole("navigation", { name: "Páginas de la cuenta" }).count()) === 0 &&
         (await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)),
-      "on a phone the Beneficiaries page fits the width, gold in the account pages' strip",
+      "on a phone the Beneficiaries page fits the width, with only the way back above it",
     );
     await shot(page, "beneficiaries-phone");
     await page.setViewportSize({ width: 1440, height: 1000 });
@@ -4553,9 +4706,10 @@ try {
     // ISR on fixed-term interest (LISR art. 54, migration 0033): a second, 28-day contract, aged in the
     // database past its maturity and collected to the vault from its card. The SOFOM withholds the ISR
     // from the interest when it pays it; the Tax Center, the CSV and the Constancia show what it withheld.
-    // $7,300.00 at 4.5 % for 28 days earns 25.55 (ACT/360), and 0.90 % a year on it for 28 days of 365 is
-    // 5.04: every figure is whole cents, so the second pass's vault reads 20.51 more cash, exactly. A year
-    // loaded with another rate changes the 20.51 and those figures (DEPLOYMENT.md §10.8).
+    // $7,300.00 at 4.5 % for 28 days earns 25.55 (ACT/360). The ISR is each year's annual rate on it for the
+    // days of the term in that year, of 365: 5.04 with all 28 in 2026 (0.90 %), 3.808 in 2027 (0.68 %), and
+    // 0.044 less than 5.04 for each day in 2027 of a term that spans both. The net, 25.55 less that, stays in
+    // the cash: the second pass's figures are worked out from it (DEPLOYMENT.md §10.8).
     const isrInvest = await asClient("/api/v1/sofom/mutuos", {
       method: "POST",
       body: JSON.stringify({ monto: "7300.00", plazo_dias: 28, clave_idempotencia: `e2e-isr-${runId}` }),
@@ -4654,10 +4808,14 @@ try {
         toUnits(isrSettled.interes_neto) === isrInterest - toUnits(isrWithheld) &&
         toUnits(isrBooked) === toUnits(isrWithheld) &&
         toUnits(isrReturn?.monto ?? "0") === toUnits(isrContract.principal) + isrInterest - toUnits(isrWithheld) &&
-        // What the second pass's vault figures add to the first pass's cash.
-        isrInterest - toUnits(isrWithheld) === toUnits("20.51"),
-      `collected at maturity, #${isrContract.folio} paid ${formatMoneyExact(fromUnits(isrInterest))} of interest and the SOFOM withheld ${formatMoneyExact(isrWithheld)} of ISR (${isrSlices.map(([y, d, r]) => `${d} days of ${y} at ${r}%`).join(", ")}): booked in its ledger, the vault credited principal + interest − ISR (20.51 net)`,
+        isrInterest === toUnits("25.55") &&
+        // The term's rates are the published ones, whichever years it fell in (a year not yet published
+        // borrows one, above).
+        isrSlices.every(([year, , rate]) => !(year in PUBLISHED_ISR) || toUnits(rate) === toUnits(PUBLISHED_ISR[year])),
+      `collected at maturity, #${isrContract.folio} paid ${formatMoneyExact(fromUnits(isrInterest))} of interest and the SOFOM withheld ${formatMoneyExact(isrWithheld)} of ISR (${isrSlices.map(([y, d, r]) => `${d} days of ${y} at ${r}%`).join(", ")}): booked in its ledger, the vault credited principal + interest − ISR (${formatMoneyExact(fromUnits(isrInterest - toUnits(isrWithheld)))} net)`,
     );
+    // What the second pass's cash adds to the first pass's.
+    isrNet = isrInterest - toUnits(isrWithheld);
     const isrRowText = await isrRow.getByTestId("sofom-settled-interest").innerText();
     check(
       isrRowText.includes(formatMoneyExact(isrWithheld)) &&
@@ -4783,7 +4941,7 @@ try {
     const csvPath = `${OUT}/${csvFile.suggestedFilename()}`;
     await csvFile.saveAs(csvPath);
     const csvText = readFileSync(csvPath, "utf8");
-    const csvRows = parseCsv(csvText);
+    const csvRows = parseCsv(csvText.slice(1));
     const servedCsv = await (
       await fetch(`${API}/api/v1/wealth/impuestos/export.csv?year=${fiscalYear}`, {
         headers: { authorization: `Bearer ${accountToken}` },
@@ -4794,7 +4952,8 @@ try {
     );
     check(
       csvFile.suggestedFilename() === `synthetic-capital-taxes-${fiscalYear}.csv` &&
-        csvText === servedCsv &&
+        // The saved file is the served one behind a byte-order mark, for Excel on Windows.
+        csvText === `\uFEFF${servedCsv}` &&
         JSON.stringify(csvRows[0]) === JSON.stringify(CSV_HEADER) &&
         csvRows.length - 1 === yearMovements.length &&
         (await page.getByTestId("tax-csv-verified").innerText()).includes(`${yearMovements.length} movimiento`),
@@ -4881,15 +5040,13 @@ try {
     await page.keyboard.press("Escape");
     await constancia.waitFor({ state: "detached" });
 
-    // On a phone: the account pages as a strip two wide (the fifth across the row), Taxes gold; the page fits.
+    // On a phone: only the way back above the page, which fits.
     await page.setViewportSize({ width: 390, height: 844 });
-    const taxesLink = page.getByRole("navigation", { name: "Páginas de la cuenta" }).getByRole("link", { name: "Impuestos" });
-    await taxesLink.waitFor();
+    await page.getByTestId("back-to-account").waitFor();
     check(
-      (await taxesLink.getAttribute("aria-current")) === "page" &&
-        (await settledStyle(taxesLink, "backgroundColor")) === INK &&
+      (await page.getByRole("navigation", { name: "Páginas de la cuenta" }).count()) === 0 &&
         (await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)),
-      "on a phone the Tax Center fits the width, Taxes in ink in the account pages' strip",
+      "on a phone the Tax Center fits the width, with only the way back above it",
     );
     await shot(page, "taxes-phone");
     await page.setViewportSize({ width: 1440, height: 1000 });
@@ -4923,10 +5080,10 @@ try {
         planSummary.includes("Each purchase $500.00") &&
         planSummary.includes("Frequency Weekly") &&
         planSummary.includes("First purchase Now") &&
-        planSummary.includes("Then Every week · 9:00 AM") &&
+        planSummary.includes("Then Every week · 09:00 CDMX") &&
         planSummary.includes("About a month $2,166.67") &&
-        (await footnote.innerText()).includes("9:00 a.m. Mexico City time"),
-      "a weekly 500.00 plan of gold: the first purchase now, then every week at 9:00 AM, about $2,166.67 a month",
+        (await footnote.innerText()).includes("09:00 CDMX"),
+      "a weekly 500.00 plan of gold: the first purchase now, then every week at 09:00, about $2,166.67 a month",
     );
     const sentBeforePlan = ordersSent;
     await confirmButton.click();
@@ -4939,7 +5096,7 @@ try {
         (await planReceipt.innerText()).includes("Buys $500.00 of AUG1 every week.") &&
         flat(await drawer.getByTestId("receipt-first-purchase").innerText()) === "First purchase 0.31 AUG1 at $1,612.40" &&
         flat(await drawer.getByTestId("receipt-next-purchase").innerText()) ===
-          `Next purchase ${formatPlanDate(planCreated.next_execution_at)}` &&
+          flat(`Next purchase ${formatPlanDate(planCreated.next_execution_at)}`) &&
         (await planReceipt.innerText()).includes("$499.84") &&
         ordersSent === sentBeforePlan + 1,
       `Create Savings Plan: the first purchase at once (0.31 AUG1 for $499.84), the next one ${formatPlanDate(planCreated.next_execution_at)}`,
@@ -4950,7 +5107,7 @@ try {
         Date.parse(planCreated.next_execution_at) > Date.now() &&
         new Date(planCreated.next_execution_at).getUTCHours() === 15 &&
         Date.parse(planCreated.upcoming[1]) - Date.parse(planCreated.upcoming[0]) === 7 * 86_400_000,
-      "the backend owns the calendar: the next purchase a week from today at 9:00 AM Mexico City (15:00 UTC), then weekly",
+      "the backend owns the calendar: the next purchase a week from today at 09:00 Mexico City (15:00 UTC), then weekly",
     );
     await shot(page, "checkout-plan-receipt");
     await drawer.getByRole("button", { name: "Done" }).click();
@@ -4959,7 +5116,7 @@ try {
     check(true, "the first purchase reaches the asset's page through the vault's WebSocket: 0.31 AUG1");
 
     // The Vault: the plan after the open orders and before the assets.
-    await openTab(page, "Vault");
+    await openTab(page, "Bóveda");
     const plansPanel = page.getByTestId("savings-plans");
     const planRows = plansPanel.getByTestId("savings-plan");
     const goldPlan = planRows.and(page.locator(`[data-plan-id="${planCreated.plan_id}"]`));
@@ -5204,7 +5361,7 @@ try {
 
     // The market worker reaches the 560.00 target when silver trades above it (the price moves in the
     // database, as the price oracle will move it); the notice shows wherever the client is.
-    await openTab(page, "Vault");
+    await openTab(page, "Bóveda");
     sql("UPDATE mercado.activos SET precio = 560.35 WHERE ticker = 'AGT1'");
     const reachedNotice = page.getByTestId("price-target-notices");
     try {
@@ -5466,7 +5623,7 @@ try {
         (await eventually(async () => (await watchedTickers()) === "")),
       "the header star unfollows AGT1: Watch again, and the server agrees",
     );
-    await openTab(page, "Vault");
+    await openTab(page, "Bóveda");
     await page.getByTestId("asset-list").waitFor();
     await page.waitForTimeout(300);
     check((await watchlist.count()) === 0, "with nothing followed, the Watchlist is not on the Vault");
@@ -5492,11 +5649,11 @@ try {
     const ordersTabs = page.getByTestId("orders-tabs");
     const historyRows = page.getByTestId("history-row");
     await historyRows.first().waitFor();
-    const vaultTab = mainNav(page).getByRole("link", { name: "Vault", exact: true });
+    const vaultTab = mainNav(page).getByRole("link", { name: "Bóveda", exact: true });
     check(
       (await ordersTabs.getByRole("radio", { name: "History" }).isChecked()) &&
         (await vaultTab.getAttribute("aria-current")) === "page" &&
-        (await page.getByTestId("orders-back").innerText()).toLowerCase() === "volver a vault",
+        (await page.getByTestId("orders-back").innerText()).toLowerCase() === "volver a bóveda",
       "Order history opens the Orders page on History; the Vault stays the current tab, and Back returns to it",
     );
     const more = page.getByTestId("order-history-more");
@@ -6016,18 +6173,13 @@ try {
       "as received, the seal verifies again; and the page never says risk, alert, frozen or compliance",
     );
 
-    // On a phone: the questions fit, Investor profile gold in the account pages' strip.
+    // On a phone: the questions fit, with only the way back above them.
     await page.setViewportSize({ width: 390, height: 844 });
-    const profileLink = page.getByRole("navigation", { name: "Páginas de la cuenta" }).getByRole("link", {
-      name: "Perfil de inversión",
-    });
-    await profileLink.waitFor();
+    await page.getByTestId("back-to-account").waitFor();
     check(
-      (await profileLink.getAttribute("aria-current")) === "page" &&
-        (await settledStyle(profileLink, "backgroundColor")) === INK &&
-        (await page.getByRole("navigation", { name: "Páginas de la cuenta" }).count()) === 1 &&
+      (await page.getByRole("navigation", { name: "Páginas de la cuenta" }).count()) === 0 &&
         (await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)),
-      "on a phone the profile fits the width, in ink in the one account pages' strip",
+      "on a phone the profile fits the width, with only the way back above it",
     );
     await shot(page, "investor-profile-phone", { fullPage: false });
     await page.setViewportSize({ width: 1440, height: 1000 });
@@ -6393,6 +6545,12 @@ try {
       "the passkey shows its two uses (the sign-in and the check), and the codes 7 of 8 left",
     );
     await passkeyRow.getByTestId("passkey-remove").click();
+    // The only second factor: removing it has to be accepted first.
+    check(
+      await passkeyRow.getByTestId("passkey-remove-confirm").isDisabled(),
+      "removing the only second factor asks to accept that the password alone will protect the account",
+    );
+    await passkeyRow.getByTestId("passkey-last-factor-accept").check();
     await passkeyRow.getByTestId("passkey-remove-confirm").click();
     await page.getByTestId("passkeys-empty").waitFor();
     const afterRemoval = await (await fetch(`${API}/api/v1/auth/step-up`, { headers: asPasskeySession })).json();

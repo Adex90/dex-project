@@ -10,7 +10,7 @@ import { test } from "node:test";
 
 const css = readFileSync(new URL("../app/globals.css", import.meta.url), "utf8");
 
-function theme(name: "hueso" | "grafito"): Record<string, string> {
+function theme(name: "hueso" | "grafito" | "slab"): Record<string, string> {
   const block = new RegExp(`\\[data-theme="${name}"\\] \\{([^}]*)\\}`).exec(css)?.[1] ?? "";
   return Object.fromEntries([...block.matchAll(/--([\w-]+): (#[0-9a-f]{6});/g)].map((m) => [m[1]!, m[2]!]));
 }
@@ -31,7 +31,7 @@ function contrast(a: string, b: string): number {
 const TEXT = ["ink", "ink-2", "muted", "gold-data", "verified", "danger", "warning", "info"];
 const GROUNDS = ["bg", "surface", "surface-2", "surface-hover"];
 
-for (const name of ["hueso", "grafito"] as const) {
+for (const name of ["hueso", "grafito", "slab"] as const) {
   const c = theme(name);
   const ratio = (a: string, b: string) => contrast(c[a]!, c[b]!);
 

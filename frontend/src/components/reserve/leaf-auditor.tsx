@@ -1,7 +1,9 @@
 "use client";
 
+import { HexCode } from "@/components/ui/grouped";
 import { CheckCircle2, Clock, Download, Fingerprint, Loader2, Server, ShieldCheck, XCircle } from "lucide-react";
 
+import { type InventoryStatus } from "@/components/reserve/gold-custody";
 import { HashText, Money } from "@/components/ui/data";
 import { Alert, Button, Skeleton, cx } from "@/components/ui/primitives";
 import type { PruebaReserva, ResultadoVerificacionPrueba } from "@/lib/api/types";
@@ -12,6 +14,7 @@ import { ISSUE_MESSAGES, type Verdict } from "@/lib/proof-verdict";
 import { formatUnits, includedBalances, positionRows } from "@/lib/solvency";
 import type { Holding } from "@/types/vault";
 import { t } from "@/lib/i18n";
+import { isOne } from "@/lib/i18n/format";
 import { tx } from "@/lib/i18n/rich";
 import { LOCALE } from "@/lib/i18n/format";
 
@@ -44,6 +47,7 @@ export function LeafAuditor({
   server,
   verifying,
   verifyError,
+  inventory,
   onVerify,
   onRetry,
 }: {
@@ -54,16 +58,17 @@ export function LeafAuditor({
   server: ResultadoVerificacionPrueba | null;
   verifying: boolean;
   verifyError: string | null;
+  inventory: InventoryStatus;
   onVerify: () => void;
   onRetry: () => void;
 }) {
   const proof = audit?.proof ?? (load.status === "ready" ? load.proof : null);
   return (
-    <section aria-labelledby="leaf-title" className="border border-border bg-surface" data-testid="leaf-auditor">
+    <section aria-labelledby="leaf-title" className="min-w-0 bg-surface" data-testid="leaf-auditor">
       <div className="space-y-6 p-5 sm:p-7">
         <div className="flex items-start justify-between gap-4">
           <div className="space-y-1">
-            <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">{t("reserve.your_leaf")}</p>
+            <p className="text-sm font-semibold text-ink">{t("reserve.your_leaf")}</p>
             <h3 id="leaf-title" className="text-lg font-semibold text-ink">
               {t("reserve.leaf_node_auditor")}
             </h3>
@@ -119,6 +124,20 @@ export function LeafAuditor({
 
         {verifyError ? <Alert tone="error">{verifyError}</Alert> : null}
         {audit ? <Outcome audit={audit} server={server} /> : null}
+        {audit && inventory !== "loading" ? (
+          <p className="border-t border-rule pt-3 text-sm text-ink-2" data-testid="inventory-verdict" data-status={inventory}>
+            <span className="font-semibold text-ink">{t("reserve.bar_inventory_separately")}</span>{" "}
+            {t(
+              inventory === "verified"
+                ? "reserve.inventory_matches"
+                : inventory === "failed"
+                  ? "reserve.inventory_does_not_match"
+                  : inventory === "none"
+                    ? "reserve.inventory_none"
+                    : "reserve.inventory_unread",
+            )}
+          </p>
+        ) : null}
       </div>
     </section>
   );
@@ -145,7 +164,7 @@ function Leaf({
   return (
     <div className="space-y-6">
       <div className="space-y-2 border-l-2 border-synthetic-yellow pl-4">
-        <p className="flex flex-wrap items-center gap-2 text-[11px] font-semibold tracking-[0.2em] text-muted uppercase">
+        <p className="flex flex-wrap items-center gap-2 text-xs text-muted">
           <Fingerprint className="size-3.5 text-synthetic-yellow" aria-hidden />
           {tx("reserve.leaf_hash", { mark: <span
             className={cx(
@@ -161,12 +180,12 @@ function Leaf({
             {audit === null ? t("reserve.as_published") : recomputed ? t("reserve.recomputed_in_your_browser") : t("reserve.does_not_match")}
           </span> })}
         </p>
-        <p className="font-mono text-xs leading-relaxed break-all text-ink sm:text-sm" data-testid="leaf-hash">
-          {leafHash}
+        <p className="text-xs leading-relaxed text-ink sm:text-sm">
+          <HexCode value={leafHash} testId="leaf-hash" />
         </p>
         <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted">
           <span>
-            {tx("reserve.leaf_index_leaves", { indice: <span className="font-mono text-ink-2">{proof.indice}</span>, value: proof.corte.num_hojas.toLocaleString(LOCALE) })}
+            {tx(isOne(proof.corte.num_hojas) ? "reserve.leaf_index_one_leaf" : "reserve.leaf_index_leaves", { indice: <span className="font-mono text-ink-2">{proof.indice}</span>, value: proof.corte.num_hojas.toLocaleString(LOCALE) })}
           </span>
           <span>
             {tx("reserve.account", { mark: <span className="font-mono text-ink-2">{proof.hoja.cuenta_id.slice(0, 8)}…</span> })}
@@ -200,7 +219,7 @@ function Leaf({
               </dd>
             </div>
           ))}
-          <div className="flex items-baseline justify-between gap-4 border-t-2 border-synthetic-yellow bg-surface-2 px-4 py-3 text-sm">
+          <div className="flex items-baseline justify-between gap-4 border-t-2 border-action px-4 py-3 text-sm">
             <dt className="font-semibold text-ink">{t("reserve.committed_in_your_leaf")}</dt>
             <dd data-testid="leaf-total">
               <Money value={proof.hoja.saldo} className="font-semibold text-ink" />
@@ -340,7 +359,7 @@ function Outcome({ audit, server }: { audit: AuditOutcome; server: ResultadoVeri
       <div
         className={cx(
           "flex gap-3 border-2 p-4",
-          ok ? "border-synthetic-yellow bg-synthetic-yellow/[0.06]" : "border-danger bg-danger-soft",
+          ok ? "border-synthetic-yellow bg-surface-2" : "border-danger bg-danger-soft",
         )}
         data-testid="proof-verdict"
         data-status={ok ? "verified" : "failed"}
@@ -429,7 +448,7 @@ function Chip({
       className={cx(
         "inline-flex items-center gap-1.5 border px-2 py-1 font-medium",
         tone === "ok"
-          ? "border-synthetic-yellow/60 text-synthetic-yellow"
+          ? "border-control text-synthetic-yellow"
           : tone === "bad"
             ? "border-danger text-danger"
             : "border-border-strong text-ink-2",

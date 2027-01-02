@@ -43,9 +43,14 @@ impl Api {
 
     /// GET sin interpretar: estado, cabeceras y bytes (los PDF).
     async fn crudo(&self, token: &str, ruta: &str) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
+        self.pedir_crudo("GET", token, ruta).await
+    }
+
+    async fn pedir_crudo(&self, metodo: &str, token: &str, ruta: &str) -> (StatusCode, axum::http::HeaderMap, Vec<u8>) {
         use http_body_util::BodyExt;
         use tower::ServiceExt;
         let req = axum::http::Request::builder()
+            .method(metodo)
             .uri(ruta)
             .header("authorization", format!("Bearer {token}"))
             .body(axum::body::Body::empty())
@@ -67,6 +72,12 @@ impl Api {
         assert!(resumen.len() == 64 && resumen.chars().all(|c| c.is_ascii_hexdigit()), "{resumen}");
         let texto = synthetic_capital::pdf::textos(&bytes).join("\n");
         assert!(texto.contains(&resumen), "el PDF lleva su resumen: {texto}");
+        // Un HEAD dice cuánto pesa y cuántas páginas tiene sin bajarlo.
+        let (s, h, vacio) = self.pedir_crudo("HEAD", token, ruta).await;
+        assert_eq!(s, StatusCode::OK);
+        assert!(vacio.is_empty());
+        assert_eq!(h["content-length"].to_str().unwrap(), bytes.len().to_string());
+        assert_eq!(h["x-page-count"].to_str().unwrap(), synthetic_capital::pdf::paginas(&bytes).to_string());
         (cabecera("content-disposition"), bytes, resumen)
     }
 
@@ -217,6 +228,8 @@ async fn comprobantes_y_estado_de_cuenta_de_operaciones_reales(pool: PgPool) {
             .unwrap();
     assert_eq!((&e["positions"][0]["ticker"], d(&e["positions"][0]["quantity"])), (&json!("AUG1"), posicion));
     assert_eq!(e["account_clabe"], ana.cuenta_ifpe.clabe);
+    // La referencia se recalcula solo con el JSON (SC-EDC-v1).
+    assert_eq!(e["reference"], referencia_recalculada(&e), "{}", e["reference_inputs"]);
     // Determinista: la misma referencia en cada lectura.
     let otra_vez = api.documento(&token, &format!("ec_{periodo}")).await;
     assert_eq!(otra_vez["reference"], e["reference"]);
@@ -238,6 +251,101 @@ async fn comprobantes_y_estado_de_cuenta_de_operaciones_reales(pool: PgPool) {
         (&e["reserve_seal"]["status"], &e["reserve_seal"]["root"]),
         (&json!("sealed"), &json!(corte.merkle_root))
     );
+}
+
+/// Un retiro enseña la clave de rastreo de su SPEI, nunca la CLABE de destino
+/// (que es lo que guarda el ledger): ni en el estado de cuenta, en JSON y en
+/// PDF, ni en el CSV del centro fiscal.
+#[sqlx::test(migrations = "../migrations")]
+async fn ningun_documento_ensena_la_clabe_de_destino(pool: PgPool) {
+    use synthetic_capital::pdf::textos;
+    const DESTINO: &str = "012180001234567899";
+    let api = Api::nueva(&pool).await;
+    let cfg = api.estado.config.clone();
+    let ana = cliente(&pool, &cfg, "Ana").await;
+    let token = token_de(&api.estado, ana.cliente.id, RolUsuario::Cliente, false).await;
+    depositar(&pool, &cfg, ana.cuenta_ifpe.id, "25000").await;
+    let orden = retirar(&pool, &cfg, ana.cliente.id, "1500", DESTINO, None, "clabe-retiro").await.unwrap().orden;
+
+    let periodo = mes_en_curso();
+    let estado = api.documento(&token, &format!("ec_{periodo}")).await;
+    let asientos = estado["entries"].as_array().unwrap();
+    let retiro = asientos.iter().find(|a| a["kind"] == "withdrawal").expect("el retiro está en el estado");
+    assert_eq!(retiro["tracking_key"], orden.clave_rastreo);
+    for a in asientos {
+        let clave = a["tracking_key"].as_str().unwrap_or_default();
+        assert!(!(clave.len() == 18 && clave.bytes().all(|b| b.is_ascii_digit())), "una CLABE como rastreo: {a}");
+    }
+    assert!(!estado.to_string().contains(DESTINO), "{estado}");
+
+    let (_, bytes, _) = api.pdf(&token, &format!("/api/v1/wealth/documentos/ec_{periodo}/pdf")).await;
+    let pdf = textos(&bytes).join("\n");
+    assert!(pdf.contains(&orden.clave_rastreo), "{pdf}");
+    assert!(!pdf.contains(DESTINO), "{pdf}");
+
+    let (s, _, csv) = api.crudo(&token, "/api/v1/wealth/impuestos/export.csv").await;
+    assert_eq!(s, StatusCode::OK);
+    let csv = String::from_utf8(csv.to_vec()).unwrap();
+    assert!(csv.contains(&orden.clave_rastreo), "{csv}");
+    assert!(!csv.contains(DESTINO), "{csv}");
+}
+
+/// El estado de un mes corto cabe en una hoja, con su sello y su huella; uno
+/// largo sigue en las que necesite, sin perder renglones.
+#[sqlx::test(migrations = "../migrations")]
+async fn el_estado_corto_cabe_en_una_hoja(pool: PgPool) {
+    use synthetic_capital::{
+        oro::{
+            self,
+            conversion::{self, Direccion, SolicitudConversionOro},
+        },
+        pdf::{paginas, textos},
+    };
+    let api = Api::nueva(&pool).await;
+    let cfg = api.estado.config.clone();
+    let ana = cliente(&pool, &cfg, "Ana").await;
+    let token = token_de(&api.estado, ana.cliente.id, RolUsuario::Cliente, false).await;
+    // Cinco movimientos: tres abonos, una compra de oro y un retiro.
+    for monto in ["25000", "430.55", "990.10"] {
+        depositar(&pool, &cfg, ana.cuenta_ifpe.id, monto).await;
+    }
+    let q = oro::cotizar(&pool, &cfg, ana.cliente.id).await.unwrap();
+    conversion::convertir(
+        &pool,
+        &cfg,
+        &SolicitudConversionOro {
+            cliente_id: ana.cliente.id,
+            cotizacion_id: q.id,
+            cotizacion_divisas_id: None,
+            direccion: Direccion::MxnAOro,
+            monto: Decimal::from(1000),
+            esperado: "423.414".parse().unwrap(),
+            clave_idempotencia: "hoja-compra-oro".into(),
+        },
+    )
+    .await
+    .unwrap();
+    retirar(&pool, &cfg, ana.cliente.id, "1500", "012180001234567899", None, "hoja-retiro").await.unwrap();
+    reserva::generar_corte(&pool).await.unwrap();
+
+    let ruta = format!("/api/v1/wealth/documentos/ec_{}/pdf", mes_en_curso());
+    let (_, bytes, _) = api.pdf(&token, &ruta).await;
+    let texto = textos(&bytes).join("\n");
+    assert_eq!(paginas(&bytes), 1, "{texto}");
+    assert!(texto.contains("HUELLA DEL DOCUMENTO") && texto.contains("Anclas del corte"), "{texto}");
+    // El corte llega justo hasta el documento: las anclas no se repiten.
+    assert!(!texto.contains("Cubre hasta"), "{texto}");
+
+    for _ in 0..39 {
+        depositar(&pool, &cfg, ana.cuenta_ifpe.id, "10").await;
+    }
+    let (_, bytes, _) = api.pdf(&token, &ruta).await;
+    let texto = textos(&bytes).join("\n");
+    assert!(paginas(&bytes) >= 2, "{texto}");
+    for secuencia in ["#1", "#44"] {
+        assert!(texto.lines().any(|l| l == secuencia), "falta el movimiento {secuencia}: {texto}");
+    }
+    assert!(texto.contains("HUELLA DEL DOCUMENTO"), "{texto}");
 }
 
 /// Los PDF del servidor: las cifras exactas del documento, el resumen SHA-256
@@ -306,7 +414,11 @@ async fn los_pdf_llevan_las_cifras_su_resumen_y_el_sello(pool: PgPool) {
         "Provisional".to_owned(),
         pesos(disponible + bloqueado + comprometido),
         "Fondos en espera (siguen totalmente respaldados)".to_owned(),
-        ana.cuenta_ifpe.clabe.clone(),
+        // La CLABE, agrupada: banco, plaza, cuenta y dígito de control.
+        {
+            let c = &ana.cuenta_ifpe.clabe;
+            format!("{} {} {} {}", &c[..3], &c[3..6], &c[6..17], &c[17..])
+        },
         corte.merkle_root.clone(),
     ] {
         assert!(texto.contains(&esperado), "el estado de cuenta dice «{esperado}»: {texto}");
@@ -480,4 +592,31 @@ async fn un_mes_suelto_da_las_mismas_cifras_que_el_historial_completo(pool: PgPo
         let (s, v) = api.get(&token, &format!("/api/v1/wealth/documentos?before={mala}")).await;
         assert_eq!(s, StatusCode::BAD_REQUEST, "{mala:?}: {v}");
     }
+}
+
+/// SC-EDC-v1 rehecho con lo que sirve la API, como lo haría quien no confía en ella.
+fn referencia_recalculada(e: &Value) -> Value {
+    let entradas = &e["reference_inputs"];
+    let texto = |v: &Value| v.as_str().unwrap().to_owned();
+    let mut campos = vec![
+        texto(&entradas["version"]),
+        texto(&entradas["client_id"]),
+        texto(&entradas["account_id"]),
+        texto(&e["period"]),
+    ];
+    let desglose = &e["closing_breakdown"];
+    for cifra in [
+        &e["opening_balance"],
+        &e["closing_balance"],
+        &desglose["available"],
+        &desglose["on_hold"],
+        &desglose["held_for_orders"],
+    ] {
+        campos.push(d(cifra).normalize().to_string());
+    }
+    for lista in ["movement_entries", "order_entries"] {
+        campos.extend(entradas[lista].as_array().unwrap().iter().map(texto));
+    }
+    let payload = campos.iter().map(|c| format!("{}:{c}", c.len())).collect::<Vec<_>>().join("|");
+    json!(synthetic_capital::ledger::hash::sha256_hex(payload.as_bytes()))
 }

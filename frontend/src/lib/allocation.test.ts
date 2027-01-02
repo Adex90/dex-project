@@ -73,7 +73,7 @@ test("allocation: cash includes what is held for orders and on hold; fixed term 
       ["A plazo / Mutuum", "8000.00000000"],
     ],
   );
-  assert.equal(result.parts[2]!.detail, "SOFOM mutuum contracts");
+  assert.equal(result.parts[2]!.detail, "Contratos de mutuo SOFOM");
   assert.equal(addUnits(...result.parts.map((p) => p.value)), vault.total_mxn, "the parts add up to the total");
   assert.deepEqual(cashBreakdown(vault), {
     available: "10000.00000000",
@@ -264,7 +264,7 @@ test("gold is its own figure, never invested (SC-05)", () => {
   assert.deepEqual(
     result.parts.map((p) => [p.label, p.detail]),
     [
-      ["Efectivo", "In your vault account"],
+      ["Efectivo", "En tu cuenta de bóveda"],
       ["Oro asignado", "116.439081 g al precio medio"],
     ],
   );

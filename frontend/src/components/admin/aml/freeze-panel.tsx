@@ -126,7 +126,7 @@ export function UnfreezeRequestDialog({
           hint={t("aml.why_the_restriction_is_no_longer")}
           disabled={busy}
         />
-        <Alert tone="info">{FOUR_EYES_NOTE}</Alert>
+        <Alert band tone="info">{FOUR_EYES_NOTE}</Alert>
         {error ? <Alert tone="error">{error}</Alert> : null}
       </form>
     </Dialog>
@@ -332,7 +332,7 @@ export function FreezePanel({
             { key: "held", header: t("aml.held_3"), stack: "primary", cell: (r) => <MxTime at={r.creado_en} /> },
             { key: "amount", header: t("aml.amount"), unit: "MXN", width: "9rem", numeric: true, stack: "amount", cell: (r) => <span className="font-semibold">{formatMoney(r.monto)}</span> },
             { key: "state", header: t("aml.state"), width: "8rem", cell: (r) => <Badge tone={r.estado === "VIGENTE" ? "warning" : "verified"}>{HOLD_STATE_LABEL[r.estado]}</Badge> },
-            { key: "released", header: t("aml.released"), width: "10rem", cell: (r) => (r.liberada_en ? <MxTime at={r.liberada_en} /> : null) },
+            { key: "released", header: t("aml.released"), width: "12rem", cell: (r) => (r.liberada_en ? <MxTime at={r.liberada_en} /> : null) },
           ]}
         />
       ) : (
@@ -340,7 +340,7 @@ export function FreezePanel({
       )}
 
       {pending ? (
-        <div className="space-y-1.5 rounded-lg border border-info/30 bg-info-soft p-3 text-sm">
+        <div className="space-y-1.5 border border-info bg-info-soft p-3 text-sm">
           <p className="font-semibold text-info">
             {tx("aml.pending_request", { folio: pending.folio, REQUEST_TYPE_LABEL: REQUEST_TYPE_LABEL[pending.tipo] })}
           </p>

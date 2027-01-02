@@ -34,9 +34,9 @@ pub mod pdf {
     pub const IMPORTE_BRUTO: &str = "Importe bruto (MXN)";
     pub const COMISION: &str = "Comisión (MXN)";
     // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-    pub const NETO_ABONADO: &str = "Net credited to your vault (MXN)";
+    pub const NETO_ABONADO: &str = "Neto abonado a tu bóveda (MXN)";
     // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-    pub const NETO_CARGADO: &str = "Net debited from your vault (MXN)";
+    pub const NETO_CARGADO: &str = "Neto cargado a tu bóveda (MXN)";
     pub const COSTO_PROMEDIO: &str = "Costo promedio de los títulos vendidos (MXN)";
     pub const RESULTADO_REALIZADO: &str = "Resultado realizado (MXN)";
     pub const FUENTE_PRECIO: &str = "Fuente del precio";
@@ -49,7 +49,7 @@ pub mod pdf {
     pub const LIQUIDACION: &str = "Liquidación (libro de efectivo)";
     pub const HASH_LIQUIDACION: &str = "Hash de la liquidación";
     // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-    pub const DEPOSITO_SPEI: &str = "Deposit (SPEI)";
+    pub const DEPOSITO_SPEI: &str = "Depósito (SPEI)";
     pub const RETIRO_SPEI: &str = "Retiro (SPEI)";
     pub const TRANSFERENCIA_RECIBIDA: &str = "Transferencia recibida";
     pub const TRANSFERENCIA_ENVIADA: &str = "Transferencia enviada";
@@ -64,7 +64,7 @@ pub mod pdf {
     pub const RESUMEN: &str = "Resumen (MXN)";
     pub const SALDO_INICIAL: &str = "Saldo inicial";
     // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-    pub const ABONOS: &str = "Credits";
+    pub const ABONOS: &str = "Abonos";
     pub const CARGOS: &str = "Cargos";
     pub const SALDO_FINAL: &str = "Saldo final";
     pub const DISPONIBLE: &str = "Disponible";
@@ -77,9 +77,28 @@ pub mod pdf {
     pub const LIBRO: &str = "Libro";
     pub const MONTO: &str = "Monto";
     pub const SALDO: &str = "Saldo";
-    pub const OPERACIONES: &str = "Operaciones";
+    pub const ORDENES_DE_VALORES: &str = "Órdenes de valores";
+    pub const COMPRAS_Y_VENTAS_DE_ORO: &str = "Compras y ventas de oro";
     pub const COMISIONES: &str = "Comisiones";
     pub const POSICIONES: &str = "Posiciones al cierre del periodo";
+    pub const CLAVE: &str = "Clave";
+    pub const ORO: &str = "ORO";
+    // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+    pub const ORO_ASIGNADO_EN_GRAMOS: &str = "Oro asignado en custodia (gramos)";
+    // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+    pub const NOTA_PIE: &str = "Synthetic Capital, Bóveda de Custodia Patrimonial y Tesorería. Libros encadenados \
+         por hash; efectivo 1:1 en reserva (prueba de reserva).";
+    // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+    pub const COMO_VERIFICAR_DOCUMENTO: &str =
+        "Para verificar: pide el documento JSON indicado arriba, calcula el SHA-256 \
+         de sus bytes y compáralo con esta huella; después comprueba la raíz de Merkle contra el corte de reserva \
+         publicado, donde puedes probar tu propia hoja con GET /api/v1/reserva/prueba. La huella cubre el documento \
+         tal como se servía al generar este PDF: un periodo en curso, o un sello pendiente cuando ya se publicó un \
+         corte, cambian el JSON y su huella.";
+    // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+    pub const NOTA_ORO_FISCAL: &str = "Cifras nominales de los lotes fiscales de oro: el costo no se actualiza por \
+         inflación (INPC). Una transferencia enviada y la comisión de custodia pagada en oro se valúan al precio \
+         de referencia (medio).";
     pub const REFERENCIA_LIBRO: &str = "Referencia del libro";
     pub const REFERENCIA_EDC: &str = "Referencia del estado de cuenta (SHA-256, SC-EDC-v1)";
     pub const ANIO_EN_CURSO: &str = "Año en curso: las cifras cambian hasta que cierre";
@@ -125,7 +144,7 @@ pub mod pdf {
     pub const ENAJENACION_VENTA: &str = "Venta";
     pub const ENAJENACION_SPEI: &str = "Pago SPEI";
     // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-    pub const ENAJENACION_CUOTA: &str = "Custody fee in kind";
+    pub const ENAJENACION_CUOTA: &str = "Comisión de custodia en especie";
     pub const OTRO: &str = "Otro";
     pub const ORO_ENAJENACION: &str = "Oro asignado · enajenación de oro (MXN)";
     pub const FECHA: &str = "Fecha";
@@ -224,6 +243,12 @@ pub mod pdf {
     }
     pub fn ventas(n: impl std::fmt::Display) -> String {
         format!("Ventas ({n})")
+    }
+    pub fn compras_de_oro(n: impl std::fmt::Display) -> String {
+        format!("Compras de oro ({n})")
+    }
+    pub fn ventas_de_oro(n: impl std::fmt::Display) -> String {
+        format!("Ventas de oro ({n})")
     }
     pub fn constancia_folio(anio: impl std::fmt::Display, folio: &str) -> String {
         format!("Constancia de Retenciones {anio} {folio}")

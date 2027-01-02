@@ -23,7 +23,7 @@
 //! backed)»), y nada más.
 
 use crate::plantillas::pdf as t;
-use chrono::{DateTime, Duration, NaiveDate, Utc};
+use chrono::{DateTime, Utc};
 use rust_decimal::Decimal;
 use serde::Serialize;
 use sqlx::PgPool;
@@ -50,10 +50,8 @@ pub struct ArchivoPdf {
 
 /// La cabecera de la respuesta con el resumen SHA-256 del documento.
 pub const CABECERA_RESUMEN: &str = "x-document-digest";
-
-const NOTA_PIE: &str =
-    "Synthetic Capital, Bóveda de Custodia Patrimonial y Tesorería - derived from hash-chained ledgers; cash held \
-     1:1 in reserve (Proof of Reserve).";
+/// La cabecera con el número de páginas del PDF.
+pub const CABECERA_PAGINAS: &str = "x-page-count";
 
 /// El resumen SHA-256 de un documento: el de su JSON tal como lo sirve la API.
 pub fn resumen_de<T: Serialize>(documento: &T) -> AppResult<String> {
@@ -95,6 +93,14 @@ pub fn pesos(d: Decimal) -> String {
     format!("{signo}{}.{fraccion}", agrupar(entero))
 }
 
+/// La CLABE como se lee: banco, plaza, cuenta y dígito de control.
+fn clabe_agrupada(clabe: &str) -> String {
+    if clabe.len() != 18 || !clabe.bytes().all(|b| b.is_ascii_digit()) {
+        return clabe.to_owned();
+    }
+    format!("{} {} {} {}", &clabe[..3], &clabe[3..6], &clabe[6..17], &clabe[17..])
+}
+
 /// Un monto con signo explícito (abonos y cargos).
 fn con_signo(d: Decimal) -> String {
     if d > Decimal::ZERO {
@@ -114,19 +120,6 @@ fn cantidad(d: Decimal) -> String {
         Some(f) => format!("{signo}{}.{f}", agrupar(entero)),
         None => format!("{signo}{}", agrupar(entero)),
     }
-}
-
-/// La hora de la Ciudad de México (UTC−6, sin horario de verano).
-fn fecha_hora(t: DateTime<Utc>) -> String {
-    format!("{} CDMX", (t - Duration::hours(6)).format("%Y-%m-%d %H:%M:%S"))
-}
-
-fn fecha(t: DateTime<Utc>) -> String {
-    (t - Duration::hours(6)).format("%Y-%m-%d").to_string()
-}
-
-fn dia(d: NaiveDate) -> String {
-    d.format("%Y-%m-%d").to_string()
 }
 
 fn opcional(v: Option<&str>) -> String {
@@ -157,7 +150,7 @@ fn sello(d: &mut pdf::Documento, s: &SelloReserva) {
         lineas.push((t::CORTE.to_owned(), id.to_string()));
     }
     if let Some(t) = s.taken_at {
-        lineas.push((t::PUBLICADO.to_owned(), fecha_hora(t)));
+        lineas.push((t::PUBLICADO.to_owned(), pdf::fecha_hora_cdmx(t)));
     }
     if let Some(r) = &s.reserve_ratio {
         lineas.push((t::RESERVA_PASIVOS.to_owned(), format!("{r}%")));
@@ -166,7 +159,11 @@ fn sello(d: &mut pdf::Documento, s: &SelloReserva) {
         let mercado = s.market_anchor.map_or_else(|| "-".to_owned(), |m| format!("#{m}"));
         lineas.push((t::ANCLAS.to_owned(), t::anclas(a, &mercado)));
     }
-    lineas.push((t::CUBRE_HASTA.to_owned(), t::cubre(s.covers_ledger_sequence, s.covers_market_sequence)));
+    // Si el corte llega justo hasta el documento, la segunda fila repetiría las anclas.
+    let cubre = t::cubre(s.covers_ledger_sequence, s.covers_market_sequence);
+    if !lineas.iter().any(|(e, v)| e == t::ANCLAS && *v == cubre) {
+        lineas.push((t::CUBRE_HASTA.to_owned(), cubre));
+    }
     d.recuadro(t::SELLO_RESERVA, &lineas);
 }
 
@@ -175,13 +172,7 @@ fn resumen_del_documento(d: &mut pdf::Documento, resumen: &str, fuente_json: &st
         t::HUELLA_DOCUMENTO,
         &[("SHA-256".to_owned(), resumen.to_owned()), (t::DEL_JSON.to_owned(), fuente_json.to_owned())],
     );
-    d.parrafo(
-        "To verify: request the JSON document above, compute the SHA-256 of its bytes and compare it with this \
-         digest; then check the Merkle root against the published reserve cut, where your own leaf can be proven \
-         with GET /api/v1/reserva/prueba. The digest covers the document as served when this PDF was generated: \
-         a period still in progress, or a pending seal once a cut is published, changes the JSON and its digest.",
-        7.0,
-    );
+    d.parrafo(t::COMO_VERIFICAR_DOCUMENTO, 7.0);
 }
 
 // -----------------------------------------------------------------------------
@@ -194,11 +185,11 @@ fn pdf_comprobante(c: &Comprobante, resumen: &str) -> Vec<u8> {
         &t::confirmacion_folio(&c.folio),
         &t::confirmacion_cabecera(&c.folio),
         &format!("SHA-256 {resumen}"),
-        NOTA_PIE,
+        t::NOTA_PIE,
     );
     d.titulo(
         t::CONFIRMACION,
-        &[&format!("Folio {} · {lado} {}", c.folio, c.ticker), &t::ejecutada(&fecha_hora(c.executed_at))],
+        &[&format!("Folio {} · {lado} {}", c.folio, c.ticker), &t::ejecutada(&pdf::fecha_hora_cdmx(c.executed_at))],
     );
 
     d.seccion(t::TITULAR);
@@ -276,11 +267,12 @@ fn pdf_estado(e: &EstadoCuenta, resumen: &str) -> Vec<u8> {
         &t::estado_folio(&e.folio),
         &t::estado_cabecera(&e.folio),
         &format!("SHA-256 {resumen}"),
-        NOTA_PIE,
-    );
+        t::NOTA_PIE,
+    )
+    .denso();
     let mut subtitulos = vec![
         format!("{periodo} · Folio {}", e.folio),
-        t::del_al(&fecha_hora(e.period_start), &fecha_hora(e.period_end)),
+        t::del_al(&pdf::fecha_hora_cdmx(e.period_start), &pdf::fecha_hora_cdmx(e.period_end)),
     ];
     if e.provisional {
         subtitulos.push(t::PROVISIONAL.to_owned());
@@ -291,12 +283,13 @@ fn pdf_estado(e: &EstadoCuenta, resumen: &str) -> Vec<u8> {
     d.seccion(t::TITULAR);
     d.campo(t::NOMBRE, &e.holder.name, Fuente::Normal);
     d.campo("RFC", &opcional(e.holder.rfc.as_deref()), Fuente::Mono);
-    d.campo(t::CUENTA_CLABE, &e.account_clabe, Fuente::Mono);
+    d.campo(t::CUENTA_CLABE, &clabe_agrupada(&e.account_clabe), Fuente::Mono);
 
     d.seccion(t::RESUMEN);
     d.campo(t::SALDO_INICIAL, &pesos(e.opening_balance), Fuente::Mono);
-    d.campo(t::ABONOS, &pesos(e.credits), Fuente::Mono);
-    d.campo(t::CARGOS, &pesos(e.debits), Fuente::Mono);
+    // Con signo, como en los movimientos y en la pantalla: un cargo resta.
+    d.campo(t::ABONOS, &con_signo(e.credits), Fuente::Mono);
+    d.campo(t::CARGOS, &con_signo(-e.debits), Fuente::Mono);
     d.campo_total(t::SALDO_FINAL, &pesos(e.closing_balance));
     d.espacio(4.0);
     d.campo(t::DISPONIBLE, &pesos(e.closing_breakdown.available), Fuente::Mono);
@@ -309,7 +302,7 @@ fn pdf_estado(e: &EstadoCuenta, resumen: &str) -> Vec<u8> {
         .iter()
         .map(|a| {
             vec![
-                (a.date - Duration::hours(6)).format("%Y-%m-%d %H:%M").to_string(),
+                pdf::minuto_cdmx(a.date),
                 descripcion(a.kind, a.ticker.as_deref()),
                 a.tracking_key.as_deref().map(clave_visible).unwrap_or_else(|| a.hash[..16].to_owned()),
                 format!("#{}", a.sequence),
@@ -320,8 +313,8 @@ fn pdf_estado(e: &EstadoCuenta, resumen: &str) -> Vec<u8> {
         .collect();
     d.tabla(
         &[
-            Columna::mono(t::FECHA_CDMX, 0.16),
-            Columna::texto(t::DESCRIPCION, 0.20),
+            Columna::mono(t::FECHA_CDMX, 0.17),
+            Columna::texto(t::DESCRIPCION, 0.19),
             Columna::mono(t::RASTREO_HASH, 0.29),
             Columna::mono(t::LIBRO, 0.07),
             Columna::cifra(t::MONTO, 0.14),
@@ -330,16 +323,38 @@ fn pdf_estado(e: &EstadoCuenta, resumen: &str) -> Vec<u8> {
         &filas,
     );
 
-    d.seccion(t::OPERACIONES);
-    d.campo(&t::compras(e.trades.buys), &pesos(e.trades.bought), Fuente::Mono);
-    d.campo(&t::ventas(e.trades.sells), &pesos(e.trades.sold), Fuente::Mono);
-    d.campo(t::COMISIONES, &pesos(e.trades.commission), Fuente::Mono);
+    // `trades` son solo órdenes de valores; el oro físico comprado con pesos es
+    // un movimiento propio. Cada uno en su sección: ninguno parece faltar.
+    if e.trades.buys + e.trades.sells > 0 {
+        d.seccion(t::ORDENES_DE_VALORES);
+        d.campo(&t::compras(e.trades.buys), &pesos(e.trades.bought), Fuente::Mono);
+        d.campo(&t::ventas(e.trades.sells), &pesos(e.trades.sold), Fuente::Mono);
+        d.campo(t::COMISIONES, &pesos(e.trades.commission), Fuente::Mono);
+    }
+    let oro = |tipo: TipoAsiento| {
+        let movidos: Vec<Decimal> = e.entries.iter().filter(|a| a.kind == tipo).map(|a| a.amount.abs()).collect();
+        (movidos.len(), movidos.into_iter().sum::<Decimal>())
+    };
+    let (compras_oro, ventas_oro) = (oro(TipoAsiento::GoldBuy), oro(TipoAsiento::GoldSell));
+    if compras_oro.0 + ventas_oro.0 > 0 {
+        d.seccion(t::COMPRAS_Y_VENTAS_DE_ORO);
+        d.campo(&t::compras_de_oro(compras_oro.0), &pesos(compras_oro.1), Fuente::Mono);
+        d.campo(&t::ventas_de_oro(ventas_oro.0), &pesos(ventas_oro.1), Fuente::Mono);
+    }
 
     d.seccion(t::POSICIONES);
-    let posiciones: Vec<Vec<String>> =
+    let mut posiciones: Vec<Vec<String>> =
         e.positions.iter().map(|p| vec![p.ticker.clone(), p.asset_name.clone(), cantidad(p.quantity)]).collect();
+    // El oro asignado no es una posición de valores, pero sigue ahí al cierre.
+    if let Some(mg) = e.gold_mg_at_close.filter(|mg| !mg.is_zero()) {
+        posiciones.push(vec![
+            t::ORO.to_owned(),
+            t::ORO_ASIGNADO_EN_GRAMOS.to_owned(),
+            cantidad(mg / Decimal::from(1000)),
+        ]);
+    }
     d.tabla(
-        &[Columna::mono("Ticker", 0.15), Columna::texto(t::ACTIVO, 0.55), Columna::cifra(t::CANTIDAD, 0.30)],
+        &[Columna::mono(t::CLAVE, 0.15), Columna::texto(t::ACTIVO, 0.55), Columna::cifra(t::CANTIDAD, 0.30)],
         &posiciones,
     );
 
@@ -398,14 +413,14 @@ fn pdf_constancia(c: &Constancia, resumen: &str) -> Vec<u8> {
         &t::constancia_folio(c.year, &c.folio),
         &t::constancia_cabecera(c.year, &c.folio),
         &format!("SHA-256 {resumen}"),
-        NOTA_PIE,
+        t::NOTA_PIE,
     );
     let estado = if c.in_progress { t::ANIO_EN_CURSO } else { t::ANIO_CERRADO };
     d.titulo(
         t::CONSTANCIA,
         &[
             &t::certificado_anual(c.year, &c.folio),
-            &t::periodo_y_estado(&fecha(c.period_start), &fecha(c.period_end), estado),
+            &t::periodo_y_estado(&pdf::fecha_cdmx(c.period_start), &pdf::fecha_cdmx(c.period_end), estado),
         ],
     );
 
@@ -435,9 +450,9 @@ fn pdf_constancia(c: &Constancia, resumen: &str) -> Vec<u8> {
             vec![
                 format!("#{}", m.folio),
                 pesos(m.principal),
-                dia(m.start_date),
+                pdf::dia_corto(m.start_date),
                 m.term_days.to_string(),
-                fecha(m.paid_at),
+                pdf::fecha_cdmx(m.paid_at),
                 pesos(m.interest),
                 if m.withheld_at_payment { pesos(m.isr_withheld) } else { t::NO_RETENIDO.to_owned() },
                 pesos(m.interest_net),
@@ -538,7 +553,7 @@ fn oro_constancia(d: &mut pdf::Documento, c: &Constancia) {
             .iter()
             .map(|e| {
                 vec![
-                    fecha(e.date),
+                    pdf::fecha_cdmx(e.date),
                     razon_oro(e.reason).to_owned(),
                     cantidad(e.mg),
                     pesos(e.price_per_gram),
@@ -567,11 +582,7 @@ fn oro_constancia(d: &mut pdf::Documento, c: &Constancia) {
     d.campo(t::PERDIDAS, &pesos(g.losses), Fuente::Mono);
     d.campo_total(t::RESULTADO_NETO, &con_signo(g.net_result));
     d.campo(t::ORO_AL_CIERRE, &t::oro_y_costo(&cantidad(g.holding_mg), &pesos(g.holding_cost)), Fuente::Mono);
-    d.parrafo(
-        "Nominal figures from the gold tax lots: the cost is not adjusted for inflation (INPC). A transfer sent and \
-         the custody fee paid in gold are valued at the reference (mid) price.",
-        7.5,
-    );
+    d.parrafo(t::NOTA_ORO_FISCAL, 7.5);
 }
 
 /// `GET /api/v1/wealth/impuestos/constancia.pdf?year=`.
@@ -624,10 +635,17 @@ mod pruebas {
     }
 
     #[test]
+    fn la_clabe_se_agrupa() {
+        assert_eq!(clabe_agrupada("999180041285533201"), "999 180 04128553320 1");
+        assert_eq!(clabe_agrupada("1234"), "1234");
+    }
+
+    #[test]
     fn las_fechas_son_de_la_ciudad_de_mexico() {
         let t: DateTime<Utc> = "2027-01-01T03:00:00Z".parse().unwrap();
-        assert_eq!(fecha_hora(t), "2026-12-31 21:00:00 CDMX");
-        assert_eq!(fecha(t), "2026-12-31");
+        assert_eq!(pdf::fecha_hora_cdmx(t), "31 dic 2026, 21:00:00 CDMX");
+        assert_eq!(pdf::fecha_cdmx(t), "31 dic 2026");
+        assert_eq!(pdf::minuto_cdmx(t), "31 dic 2026 21:00");
         assert_eq!(nombre_periodo("2026-11"), "noviembre 2026");
         assert_eq!(tasa(d("0.9")), "0.9000%");
     }

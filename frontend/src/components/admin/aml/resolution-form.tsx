@@ -233,7 +233,7 @@ export function ResolutionForm({
           }}
         >
           {alerta.resolucion_propuesta === "FALSO_POSITIVO" ? (
-            <Alert tone="info">
+            <Alert band tone="info">
               {t("aml.a_false_positive_proposal_is_awaiting")}
             </Alert>
           ) : null}
@@ -254,7 +254,7 @@ export function ResolutionForm({
           </fieldset>
 
           {decision === "CONFIRMAR" ? (
-            <div className="space-y-3 rounded-lg border border-border p-3">
+            <div className="space-y-3 border-t border-rule pt-3">
               <fieldset className="space-y-2">
                 <legend className="mb-1 text-xs font-medium text-ink-2">{t("aml.report_type")}</legend>
                 <div className="grid gap-2 sm:grid-cols-2">
@@ -291,7 +291,7 @@ export function ResolutionForm({
           ) : null}
 
           {decision === "ESCALAR" && !restricted ? (
-            <div className="rounded-lg border border-border p-3">
+            <div className="border-t border-rule pt-3">
               <Checkbox
                 id={`restrict-escalate-${alerta.id}`}
                 checked={congelar}
@@ -303,7 +303,7 @@ export function ResolutionForm({
           ) : null}
 
           {decision === "FALSO_POSITIVO" && restricted ? (
-            <div className="space-y-3 rounded-lg border border-border p-3">
+            <div className="space-y-3 border-t border-rule pt-3">
               <p className="text-sm text-ink-2">{FOUR_EYES_NOTE}</p>
               {pendingRequest ? (
                 <p className="text-xs text-muted">

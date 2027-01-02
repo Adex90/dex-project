@@ -2,7 +2,7 @@
 
 import { Gauge } from "lucide-react";
 
-import { LevelBadge, MxTime, Section } from "@/components/admin/aml/parts";
+import { LevelBadge, METER_FILL, MxTime, Section } from "@/components/admin/aml/parts";
 import { DataTable, Flow, Money, type Column } from "@/components/ui/data";
 import { Alert, Badge, cx } from "@/components/ui/primitives";
 import type { AlertaAml, CalculoAml, EvaluacionAml, FactorAml } from "@/lib/api/types";
@@ -29,7 +29,7 @@ function Evidence({ evidencia }: { evidencia: Record<string, unknown> | null }) 
   return (
     <details className="mt-1 text-[11px] text-muted">
       <summary className="cursor-pointer select-none hover:text-ink-2">{t("aml.evidence")}</summary>
-      <dl className="mt-1 grid grid-cols-[max-content_1fr] gap-x-3 gap-y-0.5 rounded-md bg-surface-2 p-2 font-mono">
+      <dl className="mt-1 grid grid-cols-[max-content_1fr] gap-x-3 gap-y-0.5 bg-surface-2 p-2 font-mono">
         {Object.entries(evidencia).map(([key, value]) => (
           <div key={key} className="contents">
             <dt>{key}</dt>
@@ -60,9 +60,9 @@ function FactorBar({
         ) : null}
         <Evidence evidencia={factor?.evidencia ?? null} />
       </div>
-      <div className="relative mt-1 h-2.5 rounded-full bg-surface-2">
+      <div className="relative mt-1 h-2.5 bg-surface-2">
         <div
-          className={cx("absolute inset-y-0 left-0 rounded-full", primary ? "bg-accent" : "bg-info/70")}
+          className={cx("absolute inset-y-0 left-0", primary ? "bg-accent" : "bg-info/70")}
           style={{ width: `${row.width * 100}%` }}
         />
       </div>
@@ -123,9 +123,9 @@ function Breakdown({ calculo, operation, thresholds }: { calculo: CalculoAml; op
         </div>
       ) : null}
 
-      <div className="space-y-1.5 rounded-lg border border-border p-3">
-        <div className="relative h-3 rounded-full bg-surface-2" aria-hidden>
-          <div className="absolute inset-y-0 left-0 rounded-full bg-danger/80" style={{ width: `${totalWidth}%` }} />
+      <div className="space-y-1.5 border-t border-rule pt-3">
+        <div className="relative h-3 bg-surface-2" aria-hidden>
+          <div className={cx("absolute inset-y-0 left-0", METER_FILL[calculo.nivel])} style={{ width: `${totalWidth}%` }} data-testid="aml-total-bar" data-level={calculo.nivel} />
           <div className="absolute -inset-y-1 w-0 border-l-2 border-dashed border-ink" style={{ left: `${criticalAt}%` }} />
         </div>
         <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -194,7 +194,7 @@ export function ScoreBreakdown({
   const e = selected?.evaluation ?? null;
   const calculo = e && strongestEvaluation([e])?.factores;
   const columns: Column<EvaluacionAml>[] = [
-    { key: "time", header: t("aml.time"), width: "9rem", cell: (x) => <MxTime at={x.creado_en} /> },
+    { key: "time", header: t("aml.time"), width: "12rem", cell: (x) => <MxTime at={x.creado_en} /> },
     { key: "channel", header: t("aml.channel"), stack: "primary", cell: (x) => CHANNEL_LABEL[x.canal] },
     {
       key: "amount",
@@ -227,7 +227,7 @@ export function ScoreBreakdown({
 
   return (
     <Section title={t("aml.score_breakdown")} icon={<Gauge className="size-3.5" aria-hidden />}>
-      {failed.length > 0 ? <Alert tone="warning">{t("aml.scoring_failed_re_evaluated_by_the")}</Alert> : null}
+      {failed.length > 0 ? <Alert band tone="warning">{t("aml.scoring_failed_re_evaluated_by_the")}</Alert> : null}
       {e ? (
         <>
           <p className="text-xs text-muted" data-testid="aml-breakdown-of">
@@ -257,7 +257,7 @@ export function ScoreBreakdown({
               columns={columns}
               rows={evaluaciones}
               rowKey={(x) => x.id}
-              minWidth="40rem"
+              minWidth="52rem"
             />
           </div>
         </details>

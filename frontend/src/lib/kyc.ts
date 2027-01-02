@@ -1017,7 +1017,9 @@ function backendImageLabel(field: string): string {
 }
 
 /** Where every "contact compliance" message points (one team name, one channel). */
-export const CONTACT_COMPLIANCE = t("kyc.contact_our_compliance_team_at", { COMPLIANCE_EMAIL });
+export const CONTACT_COMPLIANCE = COMPLIANCE_EMAIL
+  ? t("kyc.contact_our_compliance_team_at", { COMPLIANCE_EMAIL })
+  : t("kyc.contact_our_compliance_team");
 /** Face-match findings, without the hidden score or threshold. */
 export const FACE_NO_MATCH = t("kyc.your_face_did_not_match_the");
 export const FACE_NEEDS_REVIEW = t("kyc.the_face_match_needs_a_person");

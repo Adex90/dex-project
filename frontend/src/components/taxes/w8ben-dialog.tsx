@@ -197,7 +197,7 @@ export function W8benDialog({
                 className={cx(
                   "flex cursor-pointer items-start gap-3 border px-4 py-3 text-sm transition-colors",
                   checked[s.key]
-                    ? "border-synthetic-yellow bg-synthetic-yellow/5 text-ink"
+                    ? "border-synthetic-yellow bg-surface-2 text-ink"
                     : "border-border text-ink-2",
                 )}
               >
@@ -208,7 +208,8 @@ export function W8benDialog({
                   className="mt-0.5 size-4 shrink-0 accent-action"
                   data-testid={s.testId}
                 />
-                <span>{s.text}</span>
+                {/* Sworn as written, in English. */}
+                <span lang="en">{s.text}</span>
               </label>
             ))}
           </fieldset>
@@ -217,7 +218,7 @@ export function W8benDialog({
 
       {step === "sign" ? (
         <div className="space-y-4" data-testid="w8ben-step-sign">
-          <p className="border-l-2 border-synthetic-yellow pl-3 text-sm text-ink-2">
+          <p lang="en" className="border-l-2 border-synthetic-yellow pl-3 text-sm text-ink-2">
             {t("taxes.under_penalties_of_perjury_i_declare")}
           </p>
           <Field

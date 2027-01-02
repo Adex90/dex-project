@@ -20,6 +20,7 @@
  * Pure functions with relative `.ts` imports, so `node --test` runs them.
  */
 
+import { formatMg } from "./gold.ts";
 import { formatMoney } from "./decimal.ts";
 import { isTotpCode, normalizeTotpInput } from "./mfa.ts";
 import { canonicalRecoveryCode } from "./recovery-codes.ts";
@@ -250,6 +251,15 @@ export function goldPaymentCheck(amount: string, destination: string, goldMg: st
   return {
     action: t("stepup.pay_with_gold", { amount: formatMoney(amount) }),
     detail: t("stepup.to_by_spei_sells", { destination, goldMg }),
+    cancelled: t("stepup.not_confirmed_no_gold_was_sold"),
+  };
+}
+
+/** The check before selling gold: "Sell 12.5 mg", "Pays $29.22 into your vault". */
+export function goldSaleCheck(goldMg: string, mxn: string): StepUpRequest {
+  return {
+    action: t("stepup.sell_gold", { goldMg: formatMg(goldMg) }),
+    detail: t("stepup.pays_into_your_vault", { amount: formatMoney(mxn) }),
     cancelled: t("stepup.not_confirmed_no_gold_was_sold"),
   };
 }

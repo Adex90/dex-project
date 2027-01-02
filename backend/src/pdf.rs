@@ -2,18 +2,23 @@
 //! navegador ni dependencias del sistema) para los documentos del cliente.
 //!
 //! - **Institucional:** negro sobre blanco, tamaño carta, márgenes de 3/4 de
-//!   pulgada; solo las fuentes estándar de PDF (Helvetica, Helvetica-Bold y
-//!   Courier para cifras y hashes), que todo lector trae: nada se incrusta.
+//!   pulgada, la marca de dos lingotes dibujada en vectores y Geist (la de la
+//!   app, SIL OFL 1.1) incrustada: Regular y Bold para texto, Mono para cifras
+//!   y hashes. Se ve igual en cualquier lector (`pdf_fonts`).
 //! - **Determinista:** el mismo documento da los mismos bytes. Sin fecha de
 //!   creación; el identificador del archivo es el resumen del documento.
 //! - **Auditable:** los flujos de contenido no se comprimen y cada texto ASCII
 //!   queda legible en el archivo (cifras, hashes y la raíz Merkle se pueden
-//!   buscar con `grep`).
+//!   buscar con `grep`). Solo las fuentes van comprimidas.
 //! - **Texto:** WinAnsiEncoding (CP1252): el español entra completo; un
 //!   carácter fuera de la tabla sale como `?`, nunca se descarta en silencio.
 
-use crate::plantillas::pdf as t;
-use pdf_writer::{Content, Finish, Name, Pdf, Rect, Ref, Str, TextStr};
+use crate::{
+    pdf_fonts::{self, Incrustada},
+    plantillas::pdf as t,
+};
+use chrono::{DateTime, Datelike, Duration, NaiveDate, NaiveDateTime, Utc};
+use pdf_writer::{types::FontFlags, Content, Filter, Finish, Name, Pdf, Rect, Ref, Str, TextStr};
 
 /// Carta: 8.5 × 11 pulgadas, en puntos.
 pub const ANCHO: f32 = 612.0;
@@ -28,9 +33,10 @@ const RELLENO: f32 = 4.0;
 /// La marca y lo que es, en el encabezado de cada página: una bóveda de
 /// custodia patrimonial y tesorería, nunca un "banco" (LIC art. 105).
 pub const MARCA: &str = "SYNTHETIC CAPITAL";
-pub const DESCRIPTOR: &str = "CUSTODY VAULT & TREASURY";
+// [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+pub const DESCRIPTOR: &str = "BÓVEDA DE CUSTODIA PATRIMONIAL Y TESORERÍA";
 
-/// Las cuatro fuentes estándar que se usan.
+/// Las cuatro fuentes que se usan, todas de la familia Geist.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fuente {
     Normal,
@@ -51,45 +57,19 @@ impl Fuente {
         }
     }
 
-    fn base(self) -> Name<'static> {
+    fn incrustada(self) -> &'static Incrustada {
         match self {
-            Fuente::Normal => Name(b"Helvetica"),
-            Fuente::Negrita => Name(b"Helvetica-Bold"),
-            Fuente::Mono => Name(b"Courier"),
-            Fuente::MonoNegrita => Name(b"Courier-Bold"),
+            Fuente::Normal => &pdf_fonts::NORMAL,
+            Fuente::Negrita => &pdf_fonts::NEGRITA,
+            Fuente::Mono => &pdf_fonts::MONO,
+            Fuente::MonoNegrita => &pdf_fonts::MONO_NEGRITA,
         }
-    }
-
-    fn mono(self) -> bool {
-        matches!(self, Fuente::Mono | Fuente::MonoNegrita)
     }
 }
 
 // -----------------------------------------------------------------------------
-// Texto: WinAnsiEncoding y anchos (métricas AFM de Adobe, milésimas de em)
+// Texto: WinAnsiEncoding y anchos (los de la fuente, en milésimas de em)
 // -----------------------------------------------------------------------------
-
-/// Helvetica, de U+0020 a U+007E.
-const HELVETICA: [u16; 95] = [
-    278, 278, 355, 556, 556, 889, 667, 191, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556,
-    556, 556, 556, 278, 278, 584, 584, 584, 556, 1015, 667, 667, 722, 722, 667, 611, 778, 722, 278, 500, 667, 556, 833,
-    722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 278, 278, 278, 469, 556, 333, 556, 556, 500, 556,
-    556, 278, 556, 556, 222, 222, 500, 222, 833, 556, 556, 556, 556, 333, 500, 278, 556, 500, 722, 500, 500, 500, 334,
-    260, 334, 584,
-];
-
-/// Helvetica-Bold, de U+0020 a U+007E.
-const HELVETICA_NEGRITA: [u16; 95] = [
-    278, 333, 474, 556, 556, 889, 722, 238, 333, 333, 389, 584, 278, 333, 278, 278, 556, 556, 556, 556, 556, 556, 556,
-    556, 556, 556, 333, 333, 584, 584, 584, 611, 975, 722, 722, 722, 722, 667, 611, 778, 722, 278, 556, 722, 611, 833,
-    722, 778, 667, 778, 722, 667, 611, 722, 667, 944, 667, 667, 611, 333, 278, 333, 584, 556, 333, 556, 611, 556, 611,
-    556, 333, 611, 611, 278, 278, 556, 278, 889, 611, 611, 611, 611, 389, 556, 333, 611, 556, 778, 556, 556, 500, 389,
-    280, 389, 584,
-];
-
-/// La letra base de cada carácter de Latin-1 de 0xC0 a 0xFF (su ancho es el
-/// de ella; `*` = símbolo con ancho propio).
-const BASE_LATIN1: &[u8; 64] = b"AAAAAA*CEEEEIIII*NOOOOO*OUUUUY**aaaaaa*ceeeeiiii*nooooo*ouuuuy*y";
 
 /// El byte de WinAnsiEncoding de un carácter; `?` si no está en la tabla.
 pub fn win_ansi(c: char) -> u8 {
@@ -123,54 +103,7 @@ pub fn codificar(texto: &str) -> Vec<u8> {
 
 /// El ancho de un byte de WinAnsiEncoding en milésimas de em.
 fn ancho_byte(b: u8, fuente: Fuente) -> u16 {
-    if fuente.mono() {
-        return 600;
-    }
-    let negrita = fuente == Fuente::Negrita;
-    let tabla = if negrita { &HELVETICA_NEGRITA } else { &HELVETICA };
-    match b {
-        0x20..=0x7E => tabla[usize::from(b - 0x20)],
-        0x85 | 0x97 | 0x99 => 1000,
-        0x91 | 0x92 => {
-            if negrita {
-                278
-            } else {
-                222
-            }
-        }
-        0x93 | 0x94 => {
-            if negrita {
-                500
-            } else {
-                333
-            }
-        }
-        0x95 => 350,
-        0xA0 => 278,
-        0xA1 | 0xA8 | 0xAD | 0xAF | 0xB2..=0xB4 | 0xB8 | 0xB9 => 333,
-        0xA6 => 260,
-        0xA9 | 0xAE => 737,
-        0xAA => 370,
-        0xAC | 0xB1 | 0xD7 | 0xF7 => 584,
-        0xB0 => 400,
-        0xB6 => 537,
-        0xB7 => 278,
-        0xBA => 365,
-        0xBC..=0xBE => 834,
-        0xBF => 611,
-        0xC6 => 1000,
-        0xE6 => 889,
-        0xD0 | 0xDE => 722,
-        0xD8 => 778,
-        0xDF => 611,
-        0xC0..=0xFF => match BASE_LATIN1[usize::from(b - 0xC0)] {
-            // Las íes con acento usan la i sin punto (278 en ambas).
-            b'i' => 278,
-            b'*' => 556,
-            base => tabla[usize::from(base - 0x20)],
-        },
-        _ => 556,
-    }
+    fuente.incrustada().anchos.get(usize::from(b).wrapping_sub(0x20)).copied().unwrap_or(0)
 }
 
 /// El ancho de un texto en puntos.
@@ -220,6 +153,39 @@ pub fn recortar(texto: &str, fuente: Fuente, tam: f32, maximo: f32) -> String {
         s.pop();
     }
     format!("{}...", s.trim_end())
+}
+
+// -----------------------------------------------------------------------------
+// Fechas, como las escribe la app: Ciudad de México y reloj de 24 horas
+// -----------------------------------------------------------------------------
+
+const MESES_CORTOS: [&str; 12] = ["ene", "feb", "mar", "abr", "may", "jun", "jul", "ago", "sep", "oct", "nov", "dic"];
+
+/// La Ciudad de México (UTC−6, sin horario de verano).
+fn en_cdmx(t: DateTime<Utc>) -> NaiveDateTime {
+    (t - Duration::hours(6)).naive_utc()
+}
+
+/// "30 dic 2026".
+pub fn dia_corto(d: NaiveDate) -> String {
+    format!("{:02} {} {}", d.day(), MESES_CORTOS[d.month0() as usize], d.year())
+}
+
+/// El día de un instante: "30 dic 2026".
+pub fn fecha_cdmx(t: DateTime<Utc>) -> String {
+    dia_corto(en_cdmx(t).date())
+}
+
+/// "30 dic 2026 19:22", para una columna que ya dice de quién es la hora.
+pub fn minuto_cdmx(t: DateTime<Utc>) -> String {
+    let local = en_cdmx(t);
+    format!("{} {}", dia_corto(local.date()), local.format("%H:%M"))
+}
+
+/// "30 dic 2026, 19:22:47 CDMX".
+pub fn fecha_hora_cdmx(t: DateTime<Utc>) -> String {
+    let local = en_cdmx(t);
+    format!("{}, {} CDMX", dia_corto(local.date()), local.format("%H:%M:%S"))
 }
 
 // -----------------------------------------------------------------------------
@@ -280,6 +246,40 @@ fn alinear_decimales(celdas: &mut [String]) {
 // -----------------------------------------------------------------------------
 
 /// Un PDF en construcción, de arriba hacia abajo, con saltos de página.
+/// El ritmo vertical de un documento, en puntos.
+struct Ritmo {
+    /// Antes y después del título, entre subtítulos y tras ellos.
+    titulo: [f32; 4],
+    /// Antes y después del encabezado de una sección.
+    seccion: [f32; 2],
+    /// Una fila etiqueta: valor y el aire que la sigue.
+    campo: [f32; 2],
+    /// Alto fijo de un recuadro y el de cada una de sus líneas.
+    recuadro: [f32; 2],
+    tras_tabla: f32,
+    tras_parrafo: f32,
+}
+
+/// El de siempre. Lo usan los contratos firmados, cuyo archivo no cambia.
+const NORMAL: Ritmo = Ritmo {
+    titulo: [18.0, 6.0, 12.0, 8.0],
+    seccion: [16.0, 8.0],
+    campo: [12.0, 2.0],
+    recuadro: [22.0, 11.0],
+    tras_tabla: 8.0,
+    tras_parrafo: 3.0,
+};
+
+/// El del estado de cuenta: un mes corto cabe en una hoja.
+const DENSO: Ritmo = Ritmo {
+    titulo: [15.0, 4.0, 11.0, 2.0],
+    seccion: [13.0, 5.0],
+    campo: [11.0, 1.0],
+    recuadro: [20.0, 10.0],
+    tras_tabla: 5.0,
+    tras_parrafo: 1.0,
+};
+
 pub struct Documento {
     titulo: String,
     /// El encabezado de cada página, a la derecha (el documento y su folio).
@@ -290,6 +290,7 @@ pub struct Documento {
     paginas: Vec<Content>,
     actual: Content,
     y: f32,
+    ritmo: &'static Ritmo,
 }
 
 impl Documento {
@@ -302,9 +303,16 @@ impl Documento {
             paginas: Vec::new(),
             actual: Content::new(),
             y: CUERPO_ARRIBA,
+            ritmo: &NORMAL,
         };
         d.encabezado_de_pagina();
         d
+    }
+
+    /// El mismo documento con menos aire entre renglones.
+    pub fn denso(mut self) -> Self {
+        self.ritmo = &DENSO;
+        self
     }
 
     fn texto(&mut self, x: f32, y: f32, fuente: Fuente, tam: f32, texto: &str) {
@@ -332,14 +340,27 @@ impl Documento {
         self.actual.set_fill_gray(0.0);
         self.actual.set_stroke_gray(0.0);
         let y = ALTO - 40.0;
-        self.texto(MARGEN, y, Fuente::Negrita, 9.0, MARCA);
+        self.marca(MARGEN, y - 1.0);
+        let nombre = MARGEN + 16.0;
+        self.texto(nombre, y, Fuente::Negrita, 9.0, MARCA);
         // Lo que es (LIC art. 105: ni "banco" ni "banca"), junto a la marca.
-        let x = MARGEN + ancho(MARCA, Fuente::Negrita, 9.0) + 8.0;
+        let x = nombre + ancho(MARCA, Fuente::Negrita, 9.0) + 8.0;
         self.texto(x, y, Fuente::Normal, 6.5, DESCRIPTOR);
         let libre = DERECHA - x - ancho(DESCRIPTOR, Fuente::Normal, 6.5) - 16.0;
         let encabezado = recortar(&self.encabezado, Fuente::Normal, 8.0, libre);
         self.texto_derecha(DERECHA, y, Fuente::Normal, 8.0, &encabezado);
         self.linea(MARGEN, DERECHA, y - 7.0, 1.0);
+    }
+
+    /// La marca: dos lingotes de 10 × 4 separados por 2, el de arriba hueco y
+    /// el de abajo macizo, con su esquina inferior izquierda en (`x`, `y`).
+    fn marca(&mut self, x: f32, y: f32) {
+        const U: f32 = 1.0;
+        self.actual.set_line_width(U);
+        self.actual.rect(x + U / 2.0, y + 6.0 * U + U / 2.0, 10.0 * U - U, 4.0 * U - U);
+        self.actual.stroke();
+        self.actual.rect(x, y, 10.0 * U, 4.0 * U);
+        self.actual.fill_nonzero();
     }
 
     fn nueva_pagina(&mut self) {
@@ -365,27 +386,29 @@ impl Documento {
 
     /// El título del documento y sus subtítulos.
     pub fn titulo(&mut self, titulo: &str, subtitulos: &[&str]) {
-        self.reservar(24.0 + 12.0 * subtitulos.len() as f32);
-        self.y -= 18.0;
+        let [antes, tras_titulo, renglon, despues] = self.ritmo.titulo;
+        self.reservar(24.0 + renglon * subtitulos.len() as f32);
+        self.y -= antes;
         let y = self.y;
         self.texto(MARGEN, y, Fuente::Negrita, 17.0, titulo);
-        self.y -= 6.0;
+        self.y -= tras_titulo;
         for s in subtitulos {
-            self.y -= 12.0;
+            self.y -= renglon;
             let y = self.y;
             self.texto(MARGEN, y, Fuente::Normal, 9.0, s);
         }
-        self.y -= 8.0;
+        self.y -= despues;
     }
 
     /// El título de una sección, con una línea debajo.
     pub fn seccion(&mut self, titulo: &str) {
-        self.reservar(44.0);
-        self.y -= 16.0;
+        let [antes, despues] = self.ritmo.seccion;
+        self.reservar(antes + 28.0);
+        self.y -= antes;
         let y = self.y;
         self.texto(MARGEN, y, Fuente::Negrita, 9.5, &titulo.to_uppercase());
         self.linea(MARGEN, DERECHA, y - 4.0, 0.6);
-        self.y -= 8.0;
+        self.y -= despues;
     }
 
     /// Una fila etiqueta: valor (el valor a la derecha; partido en varias
@@ -399,6 +422,10 @@ impl Documento {
         self.reservar(16.0);
         self.linea(DERECHA - 180.0, DERECHA, self.y - 1.0, 0.6);
         self.campo_con(etiqueta, valor, Fuente::MonoNegrita, Fuente::Negrita);
+        // La doble raya de un total contable.
+        self.linea(DERECHA - 180.0, DERECHA, self.y - 2.0, 0.6);
+        self.linea(DERECHA - 180.0, DERECHA, self.y - 4.0, 0.6);
+        self.y -= 5.0;
     }
 
     fn campo_con(&mut self, etiqueta: &str, valor: &str, fuente: Fuente, fuente_etiqueta: Fuente) {
@@ -407,25 +434,26 @@ impl Documento {
         let disponible = DERECHA - MARGEN - ancho_etiqueta - 14.0;
         let lineas = partir(valor, fuente, tam, disponible);
         let etiquetas = partir(etiqueta, fuente_etiqueta, tam, 230.0);
+        let [renglon, tras] = self.ritmo.campo;
         if lineas.len() > 1 && ancho(valor, fuente, tam) <= DERECHA - MARGEN {
             // Un valor que no cabe junto a la etiqueta (un hash) va entero en
             // el renglón siguiente: nunca partido.
-            self.reservar(12.0 * (etiquetas.len() + 1) as f32 + 2.0);
+            self.reservar(renglon * (etiquetas.len() + 1) as f32 + tras);
             for e in &etiquetas {
-                self.y -= 12.0;
+                self.y -= renglon;
                 let y = self.y;
                 self.texto(MARGEN, y, fuente_etiqueta, tam, e);
             }
-            self.y -= 12.0;
+            self.y -= renglon;
             let y = self.y;
             self.texto_derecha(DERECHA, y, fuente, tam, valor);
-            self.y -= 2.0;
+            self.y -= tras;
             return;
         }
         let n = lineas.len().max(etiquetas.len());
-        self.reservar(12.0 * n as f32 + 2.0);
+        self.reservar(renglon * n as f32 + tras);
         for i in 0..n {
-            self.y -= 12.0;
+            self.y -= renglon;
             let y = self.y;
             if let Some(e) = etiquetas.get(i) {
                 self.texto(MARGEN, y, fuente_etiqueta, tam, e);
@@ -434,7 +462,7 @@ impl Documento {
                 self.texto_derecha(DERECHA, y, fuente, tam, v);
             }
         }
-        self.y -= 2.0;
+        self.y -= tras;
     }
 
     /// Un párrafo partido a lo ancho de la página.
@@ -446,7 +474,7 @@ impl Documento {
             let y = self.y;
             self.texto(MARGEN, y, Fuente::Normal, tam, &linea);
         }
-        self.y -= 3.0;
+        self.y -= self.ritmo.tras_parrafo;
     }
 
     /// Una tabla con su encabezado (repetido en cada página). `filas` en texto.
@@ -517,7 +545,7 @@ impl Documento {
             }
         }
         self.linea(MARGEN, DERECHA, self.y - 4.0, 0.6);
-        self.y -= 8.0;
+        self.y -= self.ritmo.tras_tabla;
     }
 
     fn encabezado_de_tabla(&mut self, columnas: &[Columna<'_>], anchos: &[f32], tam: f32) {
@@ -542,7 +570,8 @@ impl Documento {
     /// Un recuadro de líneas monoespaciadas (el sello y el resumen).
     pub fn recuadro(&mut self, titulo: &str, lineas: &[(String, String)]) {
         let tam = 7.5;
-        let alto = 22.0 + 11.0 * lineas.len() as f32;
+        let [base, renglon] = self.ritmo.recuadro;
+        let alto = base + renglon * lineas.len() as f32;
         self.reservar(alto + 8.0);
         self.y -= 6.0;
         let arriba = self.y;
@@ -554,7 +583,7 @@ impl Documento {
         self.texto(MARGEN + 8.0, y, Fuente::Negrita, 8.5, titulo);
         self.y -= 3.0;
         for (etiqueta, valor) in lineas {
-            self.y -= 11.0;
+            self.y -= renglon;
             let y = self.y;
             self.texto(MARGEN + 8.0, y, Fuente::Normal, tam, etiqueta);
             let valor = recortar(valor, Fuente::Mono, tam, DERECHA - MARGEN - 140.0);
@@ -575,7 +604,8 @@ impl Documento {
         let arbol = Ref::new(2);
         let info = Ref::new(3);
         let fuentes: Vec<Ref> = (0..4).map(|i| Ref::new(4 + i)).collect();
-        let primera = 8;
+        // Cada fuente: su diccionario, su descriptor y su archivo.
+        let primera = 16;
         let paginas: Vec<Ref> = (0..total).map(|i| Ref::new(primera + 2 * i as i32)).collect();
 
         pdf.catalog(catalogo).pages(arbol);
@@ -585,8 +615,8 @@ impl Documento {
             .author(TextStr("Synthetic Capital"))
             .creator(TextStr("Synthetic Capital backend"))
             .producer(TextStr("pdf-writer"));
-        for (fuente, id) in Fuente::TODAS.iter().zip(&fuentes) {
-            pdf.type1_font(*id).base_font(fuente.base()).encoding_predefined(Name(b"WinAnsiEncoding"));
+        for (i, (fuente, id)) in Fuente::TODAS.iter().zip(&fuentes).enumerate() {
+            incrustar(&mut pdf, fuente.incrustada(), *id, Ref::new(8 + i as i32), Ref::new(12 + i as i32));
         }
         let (pie, nota) = (self.pie.clone(), self.nota_pie.clone());
         for (i, contenido) in std::mem::take(&mut self.paginas).into_iter().enumerate() {
@@ -617,6 +647,45 @@ impl Documento {
     }
 }
 
+/// Una fuente TrueType simple con codificación WinAnsi y su archivo dentro.
+fn incrustar(pdf: &mut Pdf, f: &Incrustada, id: Ref, descriptor: Ref, archivo: Ref) {
+    let nombre = Name(f.nombre.as_bytes());
+    let mut fuente = pdf.indirect(id).dict();
+    fuente.pair(Name(b"Type"), Name(b"Font")).pair(Name(b"Subtype"), Name(b"TrueType")).pair(Name(b"BaseFont"), nombre);
+    fuente.pair(Name(b"FirstChar"), 32).pair(Name(b"LastChar"), 255);
+    fuente.insert(Name(b"Widths")).array().items(f.anchos.iter().map(|&w| i32::from(w)));
+    fuente.pair(Name(b"FontDescriptor"), descriptor).pair(Name(b"Encoding"), Name(b"WinAnsiEncoding"));
+    fuente.finish();
+    let [x1, y1, x2, y2] = f.caja;
+    let mut banderas = FontFlags::NON_SYMBOLIC;
+    if f.mono {
+        banderas |= FontFlags::FIXED_PITCH;
+    }
+    pdf.font_descriptor(descriptor)
+        .name(nombre)
+        .flags(banderas)
+        .bbox(Rect::new(x1, y1, x2, y2))
+        .italic_angle(0.0)
+        .ascent(f.ascendente)
+        .descent(f.descendente)
+        .cap_height(f.mayuscula)
+        .stem_v(80.0)
+        .font_file2(archivo);
+    pdf.stream(archivo, f.datos).filter(Filter::FlateDecode).pair(Name(b"Length1"), f.largo);
+}
+
+/// Cuántas páginas tiene un PDF de este módulo (el `/Count` de su árbol).
+pub fn paginas(pdf: &[u8]) -> usize {
+    pdf.windows(7)
+        .position(|w| w == b"/Count ")
+        .and_then(|i| {
+            let digitos: String =
+                pdf[i + 7..].iter().take_while(|b| b.is_ascii_digit()).map(|&b| char::from(b)).collect();
+            digitos.parse().ok()
+        })
+        .unwrap_or(0)
+}
+
 /// Saca los textos de un PDF de este módulo (los literales `(...)` y los
 /// hexadecimales `<...>` de los flujos, en WinAnsi): para las pruebas y para
 /// revisar que un documento no diga lo que no debe.
@@ -624,6 +693,11 @@ pub fn textos(pdf: &[u8]) -> Vec<String> {
     let mut salida = Vec::new();
     let mut i = 0;
     while i < pdf.len() {
+        // El archivo de una fuente es binario comprimido: no lleva texto.
+        if pdf[i..].starts_with(b"/Length1") {
+            i += pdf[i..].windows(9).position(|w| w == b"endstream").map_or(pdf.len() - i, |p| p + 9);
+            continue;
+        }
         match pdf[i] {
             b'(' => {
                 let mut s = Vec::new();
@@ -707,18 +781,32 @@ mod pruebas {
     #[test]
     fn el_texto_va_en_win_ansi() {
         assert_eq!(codificar("Núñez · 100%"), b"N\xfa\xf1ez \xb7 100%");
+        // Una razón social mexicana entera, sin perder una letra.
+        assert_eq!(codificar("Güemes & Ñandú, S.A.P.I. de C.V."), b"G\xfcemes & \xd1and\xfa, S.A.P.I. de C.V.");
         assert_eq!(codificar("a—b − c"), b"a\x97b - c");
         assert_eq!(codificar("中"), b"?", "lo que no está en la tabla se ve, no se pierde");
     }
 
     #[test]
     fn los_anchos_son_los_de_las_metricas() {
-        // "Helvetica": H 722 + o 556 + l 222 + a 556 = 2056 milésimas.
-        assert!((ancho("Hola", Fuente::Normal, 10.0) - 20.56).abs() < 1e-4);
-        assert!((ancho("Hola", Fuente::Mono, 10.0) - 24.0).abs() < 1e-4);
-        // Un acento no cambia el ancho de la letra; la í es la i sin punto.
+        let suma = |t: &str, f: Fuente| t.bytes().map(|b| f32::from(ancho_byte(b, f))).sum::<f32>();
+        assert!((ancho("Hola", Fuente::Normal, 10.0) - suma("Hola", Fuente::Normal) / 100.0).abs() < 1e-4);
+        assert!((ancho("Hola", Fuente::Mono, 10.0) - 24.0).abs() < 1e-4, "la mono avanza 600");
+        // Un acento no cambia el ancho de la letra.
         assert_eq!(ancho("é", Fuente::Normal, 1.0), ancho("e", Fuente::Normal, 1.0));
-        assert!((ancho("í", Fuente::Negrita, 1000.0) - 278.0).abs() < 1e-3);
+        // Un byte de control no ocupa: nunca se escribe.
+        assert_eq!(ancho_byte(0x1F, Fuente::Normal), 0);
+    }
+
+    #[test]
+    fn las_fuentes_van_dentro_del_archivo_y_no_ensucian_el_texto() {
+        let pdf = Documento::nuevo("Prueba", "Prueba", "pie", "nota").terminar(&[1; 16]);
+        for nombre in ["Geist-Regular", "Geist-Bold", "GeistMono-Regular", "GeistMono-Bold"] {
+            assert!(pdf.windows(nombre.len()).any(|w| w == nombre.as_bytes()), "{nombre}");
+        }
+        assert!(!pdf.windows(9).any(|w| w == b"Helvetica"));
+        // Cuatro de la información del archivo, seis de la página y los dos de su identificador.
+        assert_eq!(textos(&pdf).len(), 12, "{:?}", textos(&pdf));
     }
 
     #[test]
@@ -765,6 +853,7 @@ mod pruebas {
         assert!(textos.iter().any(|t| t == &"f".repeat(64)));
         assert!(textos.iter().any(|t| t == "Depósito"), "el texto no ASCII se lee de vuelta");
         assert!(textos.iter().any(|t| t == "Página 1 de 3"), "120 filas no caben en una página: {textos:?}");
+        assert_eq!(paginas(&a), 3);
         assert!(textos.iter().any(|t| t == "Página 3 de 3"));
         assert_eq!(textos.iter().filter(|t| *t == "SYNTHETIC CAPITAL").count(), 3, "encabezado en cada página");
         assert_eq!(textos.iter().filter(|t| *t == DESCRIPTOR).count(), 3, "con lo que es, en cada página");

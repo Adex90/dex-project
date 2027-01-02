@@ -41,6 +41,7 @@ import { useVaultStore } from "@/store/vault";
 import type { Notification, NotificationCategory, NotificationKind } from "@/types/notifications";
 import { t } from "@/lib/i18n";
 import { tx } from "@/lib/i18n/rich";
+import { closeWithMotion } from "@/lib/motion";
 
 /*
  * The Notification Center (roadmap item 30, migration 0028): everything that
@@ -173,23 +174,17 @@ export function NotificationBell() {
         data-testid="notification-bell"
         data-unread={total}
         className={cx(
-          "relative inline-flex size-8 items-center justify-center transition-colors",
+          "inline-flex h-8 min-w-8 items-center justify-center gap-1 px-2 transition-colors",
           "focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none",
           total > 0
-            ? "border border-synthetic-yellow/50 text-synthetic-yellow hover:bg-synthetic-yellow/10"
+            ? "border border-control text-synthetic-yellow hover:bg-surface-2"
             : "border border-border-strong text-ink-2 hover:bg-surface-2 hover:text-ink",
         )}
       >
         {total > 0 ? <BellRing className="size-4" aria-hidden /> : <Bell className="size-4" aria-hidden />}
+        {/* Beside the bell, never over it: nothing to clip at any width. */}
         {badge === "" ? null : (
-          <span
-            aria-hidden
-            data-testid="notification-badge"
-            className={cx(
-              "absolute -top-1.5 -right-1.5 min-w-4 px-1 py-px",
-              "bg-synthetic-yellow text-[10px] leading-4 font-bold text-black tabular-nums",
-            )}
-          >
+          <span aria-hidden data-testid="notification-badge" className="text-[11px] leading-none font-bold text-ink tabular-nums">
             {badge}
           </span>
         )}
@@ -224,14 +219,22 @@ export function NotificationDrawer({ onClose }: { onClose: () => void }) {
     };
   }, []);
 
+  const requestClose = () => {
+    if (dialogRef.current) closeWithMotion(dialogRef.current, () => dialogRef.current?.close());
+  };
+
   return (
     <dialog
       ref={dialogRef}
       aria-labelledby={titleId}
+      onCancel={(event) => {
+        event.preventDefault();
+        requestClose();
+      }}
       onClose={onClose}
       onClick={(event) => {
         // A click on the backdrop lands on the dialog element itself.
-        if (event.target === dialogRef.current) dialogRef.current?.close();
+        if (event.target === dialogRef.current) requestClose();
       }}
       className={cx(
         // Phone: a sheet along the bottom edge. From sm: a full-height panel on the right.
@@ -239,9 +242,8 @@ export function NotificationDrawer({ onClose }: { onClose: () => void }) {
         "sm:my-0 sm:mr-0 sm:ml-auto sm:h-dvh sm:max-h-dvh sm:max-w-md",
         "border-t border-border bg-surface text-ink sm:border-t-0 sm:border-l",
         "backdrop:bg-black/75",
-        "transition duration-200 starting:translate-y-6 starting:opacity-0 sm:starting:translate-x-6 sm:starting:translate-y-0",
-        "motion-reduce:transition-none",
       )}
+      data-motion="drawer"
       data-testid="notification-drawer"
       data-unread={unread.total}
     >
@@ -262,7 +264,7 @@ export function NotificationDrawer({ onClose }: { onClose: () => void }) {
           </div>
           <button
             type="button"
-            onClick={() => dialogRef.current?.close()}
+            onClick={requestClose}
             aria-label={t("inbox.close")}
             title={t("inbox.close")}
             data-testid="notification-drawer-close"
@@ -277,7 +279,7 @@ export function NotificationDrawer({ onClose }: { onClose: () => void }) {
       <div className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
         <NotificationList
           limit={DRAWER_SHOWN}
-          onNavigate={() => dialogRef.current?.close()}
+          onNavigate={requestClose}
           emptyWords={t("inbox.price_targets_scheduled_purchases_transfers_and")}
         />
       </div>
@@ -285,7 +287,7 @@ export function NotificationDrawer({ onClose }: { onClose: () => void }) {
       <footer className="flex shrink-0 items-center justify-between gap-3 border-t border-border px-5 py-3">
         <Link
           href={NOTIFICATIONS_PATH}
-          onClick={() => dialogRef.current?.close()}
+          onClick={requestClose}
           className="text-xs font-semibold tracking-[0.14em] text-synthetic-yellow uppercase underline-offset-4 hover:underline focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
           data-testid="notification-see-all"
         >
@@ -353,12 +355,12 @@ export function CategoryFilters({ className }: { className?: string }) {
               "focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none",
               current
                 ? "border-synthetic-yellow bg-synthetic-yellow text-black"
-                : "border-border-strong text-ink-2 hover:border-synthetic-yellow/50 hover:text-ink",
+                : "border-border-strong text-ink-2 hover:border-control hover:text-ink",
             )}
           >
             {CATEGORY_LABELS[option]}
             {count > 0 ? (
-              <span className={cx("tabular-nums", current ? "text-black/70" : "text-synthetic-yellow")}>{count}</span>
+              <span className={cx("tabular-nums", current ? "text-action-ink" : "text-synthetic-yellow")}>{count}</span>
             ) : null}
           </button>
         );
@@ -498,7 +500,7 @@ function NotificationRow({
 
   return (
     <li
-      className={cx("flex items-start gap-3 px-5 py-4", n.read ? "bg-transparent" : "bg-synthetic-yellow/[0.04]")}
+      className={cx("flex items-start gap-3 px-5 py-4", n.read ? "bg-transparent" : "bg-surface-2")}
       data-testid="notification-row"
       data-notification-id={n.id}
       data-kind={n.kind}
@@ -511,7 +513,7 @@ function NotificationRow({
           "mt-0.5 grid size-9 shrink-0 place-items-center border",
           n.read
             ? "border-border text-muted"
-            : "border-synthetic-yellow/40 bg-synthetic-yellow/10 text-synthetic-yellow",
+            : "border-control bg-surface-2 text-synthetic-yellow",
         )}
       >
         <Icon className="size-4" />
@@ -581,7 +583,7 @@ export function NotificationCenter() {
         <CategoryFilters />
         <MarkAllButton />
       </div>
-      <div className="border border-border bg-surface">
+      <div className="bg-surface">
         <NotificationList
           grouped
           paged

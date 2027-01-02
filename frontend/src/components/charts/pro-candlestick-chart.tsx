@@ -352,7 +352,7 @@ export function ProCandlestickChart({
                     x2={price.width}
                     y1={pixel(lastY)}
                     y2={pixel(lastY)}
-                    className="stroke-synthetic-yellow/50"
+                    className="stroke-control"
                     strokeWidth={1}
                     strokeDasharray="1 3"
                     shapeRendering="crispEdges"
@@ -364,7 +364,7 @@ export function ProCandlestickChart({
                   x2={price.width}
                   y1={price.height - BOTTOM}
                   y2={price.height - BOTTOM}
-                  className="stroke-synthetic-yellow/50"
+                  className="stroke-control"
                   strokeDasharray="6 6"
                   strokeWidth={2}
                 />

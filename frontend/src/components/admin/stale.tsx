@@ -2,7 +2,7 @@
 
 import { createContext, useContext, type ComponentProps, type ReactNode } from "react";
 
-import { Alert, Button } from "@/components/ui/primitives";
+import { Button } from "@/components/ui/primitives";
 import { t } from "@/lib/i18n";
 import { formatMexicoCity } from "@/lib/time";
 
@@ -14,24 +14,35 @@ import { formatMexicoCity } from "@/lib/time";
  * this keeps a person from deciding blind.
  */
 
-const StaleContext = createContext<string | null>(null);
+const StaleContext = createContext<{ reason: string; retry: (() => void) | null } | null>(null);
 
-/** `since`: the last good read (epoch ms) while the polls fail; null while they answer. */
-export function StaleProvider({ since, children }: { since: number | null; children: ReactNode }) {
+/**
+ * `since`: the last good read (epoch ms) while the polls fail; null while they
+ * answer. `onRetry` reads again now, offered where the notice shows.
+ */
+export function StaleProvider({ since, onRetry, children }: { since: number | null; onRetry?: () => void; children: ReactNode }) {
   const reason = since === null ? null : t("ui.stale_actions", { time: formatMexicoCity(since, "time") });
-  return <StaleContext value={reason}>{children}</StaleContext>;
+  return <StaleContext value={reason === null ? null : { reason, retry: onRetry ?? null }}>{children}</StaleContext>;
 }
 
 export function useStaleReason(): string | null {
-  return useContext(StaleContext);
+  return useContext(StaleContext)?.reason ?? null;
 }
 
 export function StaleNotice({ className }: { className?: string }) {
-  const reason = useStaleReason();
-  if (reason === null) return null;
+  const stale = useContext(StaleContext);
+  if (stale === null) return null;
   return (
     <div className={className} data-testid="stale-notice">
-      <Alert tone="warning">{reason}</Alert>
+      {/* One compact band in the dialog's own flow: it covers nothing and takes little. */}
+      <div role="status" className="flex items-center gap-3 border-t border-l-4 border-t-rule border-l-warning bg-warning-soft px-3 py-1.5 text-xs text-warning">
+        <span className="min-w-0 flex-1">{stale.reason}</span>
+        {stale.retry ? (
+          <Button type="button" variant="secondary" size="sm" className="shrink-0" onClick={stale.retry} data-testid="stale-retry">
+            {t("ui.retry")}
+          </Button>
+        ) : null}
+      </div>
     </div>
   );
 }

@@ -23,9 +23,9 @@ import { formatMexicoCity } from "@/lib/time";
  */
 
 const TONES: Record<VerificationTone, string> = {
-  progress: "border-synthetic-yellow/50 bg-synthetic-yellow/10 text-synthetic-yellow",
-  success: "border-verified/40 bg-verified-soft text-verified",
-  danger: "border-danger/40 bg-danger-soft text-danger",
+  progress: "border-control bg-surface-2 text-synthetic-yellow",
+  success: "border-verified bg-verified-soft text-verified",
+  danger: "border-danger bg-danger-soft text-danger",
   muted: "border-border-strong bg-surface-2 text-muted",
 };
 
@@ -71,18 +71,10 @@ export function DemoTag() {
   );
 }
 
-/** The bank's square mark: gold, or grey for an account that was not linked. */
+/** The bank's mark: ink, or grey for an account that was not linked. */
 export function BankMark({ muted = false }: { muted?: boolean }) {
   return (
-    <span
-      aria-hidden
-      className={cx(
-        "grid size-10 shrink-0 place-items-center border border-border bg-surface-2",
-        muted ? "text-muted" : "text-synthetic-yellow",
-      )}
-    >
-      <Landmark className="size-5" />
-    </span>
+    <Landmark aria-hidden className={cx("mt-0.5 size-5 shrink-0", muted ? "text-muted" : "text-ink")} />
   );
 }
 
