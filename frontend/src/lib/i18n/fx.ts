@@ -8,7 +8,7 @@ export const FX = {
   "fx.no_dollars": { en: "No dollars yet", es: "Aún no tienes dólares" },
   "fx.worth_at_mid": { en: "≈ {amount} MXN at the mid rate", es: "≈ {amount} MXN al tipo medio" },
   "fx.usd_mxn_mid": { en: "USD/MXN mid", es: "Tipo medio USD/MXN" },
-  "fx.shows_first": { en: "Converting shows the exact rate and spread first.", es: "Antes de convertir verás el tipo de cambio exacto y el diferencial." },
+  "fx.shows_first": { en: "Converting shows the exact rate, spread, and rounding first.", es: "Antes de convertir verás el tipo de cambio exacto, el diferencial y el redondeo." },
 
   "fx.eyebrow": { en: "Convert · MXN / USD", es: "Convertir · MXN / USD" },
   "fx.title": { en: "Convert currency", es: "Convertir divisas" },
@@ -25,8 +25,8 @@ export const FX = {
   "fx.mxn_per_usd": { en: "{rate} MXN per USD", es: "{rate} MXN por USD" },
   "fx.spread_cost": { en: "Spread and rounding vs mid", es: "Diferencial y redondeo vs. tipo medio" },
   "fx.how_it_is_charged": {
-    en: "You receive what you buy to the whole cent below. The spread is the difference between the mid rate and the rate you get; it is the only charge.",
-    es: "Lo que compras se redondea hacia abajo al centavo. El diferencial es la distancia entre el tipo medio y el que obtienes; es el único cargo.",
+    en: "We round what you buy down to the whole cent; the sub-cent remainder is not returned. Besides the spread (the difference between the mid rate and the rate you get) and that rounding, there are no other fees or charges.",
+    es: "Lo que compras se redondea hacia abajo al centavo; el sobrante menor a un centavo no se devuelve. Además del diferencial (la distancia entre el tipo medio y el que obtienes) y ese redondeo, no hay otros cargos ni comisiones.",
   },
   "fx.rate_moved": { en: "The rate moved. Review the new amounts and convert again.", es: "El tipo de cambio se movió. Revisa los nuevos montos y vuelve a convertir." },
   "fx.converting": { en: "Converting…", es: "Convirtiendo…" },

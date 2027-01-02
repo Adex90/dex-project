@@ -1,6 +1,12 @@
 # Legal copy review — PR 4
 
-For Legal and Compliance. **Nothing here is approved yet**: the pull request stays a draft until it is.
+For Legal and Compliance.
+
+**Status: proposed copy, NOT legally approved.** This copy is merged as a proposal. It remains pending external Legal and Compliance review before any live real-money flag is enabled, or `/privacidad` and `/terminos` are published.
+
+## Spanish that the tables below do not list
+
+Review these in the source as well: `frontend/src/lib/i18n/fx.ts` (currency card and converter), `public.ts` (public pages), `security.ts` (data rights and account security) and `shell.ts` (idle session, account context). The open items are tracked in the [pre-launch legal, compliance and tax checklist](https://github.com/Adex90/dex-project/issues/161).
 
 Of the 245 locked messages that were English only on `main`, 241 now have a proposed es-MX reading and 4 stay in English. 13 variants shown with the optional modules off are translated too. The English is unchanged.
 
@@ -20,12 +26,12 @@ Of the 245 locked messages that were English only on `main`, 241 now have a prop
 | Restricted-account wording | `error.CUENTA_CONGELADA` reads “no está disponible para esta operación”, not “congelada”: a client message must not reveal a compliance hold. |
 | Anti-money-laundering wording | “las reglas para prevenir operaciones con recursos de procedencia ilícita” replaces “contra el lavado de dinero” in client messages, for the same reason. |
 | Changed after review of the screens | `dashboard.kyc.balances` gains a variant without “contratos vencidos” for when that module is off; `documents.still_open_body` now says “Tu estado de cuenta”; `taxes.computed_at` no longer repeats “CDMX”. |
-| Currency card and converter | Spanish added for the `fx.*` keys (`frontend/src/lib/i18n/fx.ts`). The module is off unless an operator builds it in. `fx.spread_cost` now reads “Diferencial y redondeo vs. tipo medio” (it read “Costo del diferencial vs. tipo medio”). Please review that label together with `fx.how_it_is_charged`, which says “es el único cargo”: see the next section. |
+| Currency card and converter | Spanish added for the `fx.*` keys (`frontend/src/lib/i18n/fx.ts`). The module is off unless an operator builds it in. `fx.spread_cost` now reads “Diferencial y redondeo vs. tipo medio” (it read “Costo del diferencial vs. tipo medio”). Please review that label together with `fx.how_it_is_charged`, which now says that the sub-cent remainder is not returned: see the next section. |
 | New wording without an English original | `security.data.*` (ARCO rights and closing the account by mail), `security.only_second_factor`, `shell.idle.*`, `shell.context.*`. |
 
 ## Converter: what the spread and rounding figure contains
 
-Review the label “Diferencial y redondeo vs. tipo medio” (preview and receipt) together with the sentence under the preview: “Lo que compras se redondea hacia abajo al centavo. El diferencial es la distancia entre el tipo medio y el que obtienes; es el único cargo.”
+Review the label “Diferencial y redondeo vs. tipo medio” (preview and receipt) together with the sentence under the preview: “Lo que compras se redondea hacia abajo al centavo; el sobrante menor a un centavo no se devuelve. Además del diferencial (la distancia entre el tipo medio y el que obtienes) y ese redondeo, no hay otros cargos ni comisiones.”
 
 Example: $1,000.00 MXN to dollars, mid 18.4500, rate applied 18.5054 (the 0.30% spread, rounded up to four decimals).
 
