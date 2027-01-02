@@ -195,6 +195,25 @@ async function focused(locator, timeout = 5_000) {
 }
 
 /** Signs in through the API, as another device would: a session of its own (named after `userAgent`). */
+/**
+ * The server does it, but the first good answer to a POST to `path` reaches the app unreadable. Returns
+ * what was sent. The drawer must then hold that request and offer only to send it again (lib/unresolved.ts).
+ */
+async function unreadableOnce(page, path) {
+  const sent = [];
+  let spoiled = false;
+  await page.route(`**${path}`, async (route) => {
+    if (route.request().method() !== "POST") return route.continue();
+    sent.push(JSON.parse(route.request().postData() ?? "{}"));
+    const response = await route.fetch();
+    if (spoiled || !response.ok()) return route.fulfill({ response });
+    spoiled = true;
+    return route.fulfill({ response, body: "{}" });
+  });
+  return sent;
+}
+const oneKey = (sent) => sent.length === 2 && sent[1].idempotency_key === sent[0].idempotency_key;
+
 async function apiLogin(emailAddress, secret, userAgent) {
   const response = await fetch(`${API}/api/v1/auth/login`, {
     method: "POST",
@@ -699,7 +718,9 @@ try {
       expectFailure("/api/v1/market/order");
       await checkout.getByTestId("order-confirm").click();
       await checkout.getByRole("alert").filter({ hasText: "No podemos conectar con los servidores de Synthetic Capital" }).waitFor();
-      await checkout.getByTestId("order-confirm").click();
+      // The order is held: the drawer offers only to send that same one again.
+      check((await checkout.getByTestId("order-confirm").count()) === 0, "after a lost answer the drawer holds the order: no new one can be confirmed");
+      await checkout.getByTestId("unresolved-retry").click();
       const receipt = checkout.getByTestId("order-receipt");
       await receipt.waitFor();
       await page.unroute("**/api/v1/market/order");
@@ -1054,12 +1075,27 @@ try {
         "a wrong password is refused: 4 tries left before the lockout, the field cleared and focused again",
       );
       await shot(page, "step-up-refused-desktop", { fullPage: false });
+      const withdrawSent = await unreadableOnce(page, "/api/v1/wealth/withdraw");
       await stepUpPassword.fill(password);
       await stepUp.getByTestId("step-up-submit").click();
       await stepUp.waitFor({ state: "detached" });
       check(true, "the right password closes the check, and the same withdrawal goes on by itself");
+      // Its receipt cannot be read: closing the drawer and opening it again does not start another one.
+      await withdrawDrawer.getByTestId("unresolved").waitFor();
+      await page.keyboard.press("Escape");
+      await withdrawDrawer.waitFor({ state: "detached" });
+      await withdrawOpen.click();
+      await withdrawDrawer.getByTestId("unresolved").waitFor();
+      check(
+        (await withdrawDrawer.getByTestId("unresolved-summary").innerText()).includes("$1,250.50 MXN → BBVA México •••• 1234") &&
+          (await withdrawDrawer.getByTestId("withdraw-confirm").count()) === 0,
+        "an unreadable receipt holds the withdrawal, also after reopening: only that one can be sent",
+      );
+      await withdrawDrawer.getByTestId("unresolved-retry").click();
       const withdrawReceipt = withdrawDrawer.getByTestId("withdraw-receipt");
       await withdrawReceipt.waitFor();
+      await page.unroute("**/api/v1/wealth/withdraw");
+      check(oneKey(withdrawSent), "the retry sends the same withdrawal with the same idempotency key: it left once");
       const trackingKey = await withdrawDrawer.getByTestId("withdraw-tracking-key").locator("dd").innerText();
       check(
         (await withdrawReceipt.getAttribute("data-status")) === "processing" &&
@@ -1897,9 +1933,17 @@ try {
         `1,000.00 MXN buys ${showCents(usdBought)} USD at ${showRate(ask)}, rounded down to the cent; the spread costs ${formatAmount(buyCost * 100n, 4)} MXN against the mid`,
       );
       await shot(page, "fx-drawer", { fullPage: false });
+      const fxSent = await unreadableOnce(page, "/api/v1/wealth/fx/convert");
       await fxConfirm.click();
+      await fxDrawer.getByTestId("unresolved").waitFor();
+      await page.keyboard.press("Escape");
+      await fxDrawer.waitFor({ state: "detached" });
+      await page.getByTestId("account-fx-convert").click();
+      await fxDrawer.getByTestId("unresolved-retry").click();
       const fxReceipt = fxDrawer.getByTestId("fx-receipt");
       await fxReceipt.waitFor();
+      await page.unroute("**/api/v1/wealth/fx/convert");
+      check(oneKey(fxSent), "a conversion with an unreadable receipt, reopened and sent again, keeps its idempotency key");
       const pesosAfterBuy = toUnits(pesosBeforeFx) - toUnits("1000");
       check(
         (await fxReceipt.getByTestId("fx-receipt-debit").innerText()) === "$1,000.00 MXN" &&
@@ -2122,9 +2166,40 @@ try {
         `1,000.00 MXN buys ${showMg(ugBought)} of fine gold at ${showPrice(goldAsk)} a gram, rounded down to the microgram; the spread costs ${showCost(goldBuyCost)} against the mid`,
       );
       await shot(page, "gold-buy-drawer", { fullPage: false });
+      // A purchase that never reaches the server can be left behind on purpose, and the next one is new.
+      let lostKey = "";
+      await page.route("**/api/v1/ifpe/oro/convertir", async (route) => {
+        if (route.request().method() !== "POST") return route.continue();
+        lostKey = JSON.parse(route.request().postData()).idempotency_key;
+        return route.abort("connectionreset");
+      });
+      expectFailure("/api/v1/ifpe/oro/convertir");
       await goldConfirm.click();
+      await goldDrawer.getByTestId("unresolved-other").click();
+      check(
+        (await goldDrawer.getByTestId("unresolved-warning").innerText()).includes("puede haberse realizado"),
+        "a different operation is offered only with the warning that the held one may have gone through",
+      );
+      await goldDrawer.getByTestId("unresolved-discard").click();
+      await page.unroute("**/api/v1/ifpe/oro/convertir");
+      check((await goldAmount.inputValue()) === "" && (await goldConfirm.isDisabled()), "starting over clears the amount");
+      await goldAmount.fill("1000");
+      await goldDrawer.getByTestId("gold-credit").filter({ hasText: "mg" }).waitFor();
+      const goldSent = await unreadableOnce(page, "/api/v1/ifpe/oro/convertir");
+      await goldConfirm.click();
+      await goldDrawer.getByTestId("unresolved").waitFor();
+      await page.keyboard.press("Escape");
+      await goldDrawer.waitFor({ state: "detached" });
+      await goldCard.getByTestId("gold-buy").click();
+      await goldDrawer.getByTestId("unresolved").waitFor();
+      check((await goldConfirm.count()) === 0, "a purchase with an unreadable receipt is held, also after reopening: no second one can start");
+      await shot(page, "gold-buy-held", { fullPage: false });
+      await goldDrawer.getByTestId("unresolved-retry").click();
       const goldReceipt = goldDrawer.getByTestId("gold-receipt");
       await goldReceipt.waitFor();
+      await page.unroute("**/api/v1/ifpe/oro/convertir");
+      check(oneKey(goldSent), "the retry sends the same purchase with the same idempotency key");
+      check(lostKey !== "" && goldSent[0].idempotency_key !== lostKey, "the purchase started after leaving one behind has its own key");
       check(
         (await goldDrawer.getAttribute("data-step")) === "done" &&
           (await goldReceipt.getByTestId("gold-receipt-mg").innerText()) === `+${showMg(ugBought)}` &&
@@ -2259,11 +2334,16 @@ try {
           (await payDrawer.isVisible()),
         `Pay first asks to confirm it's you, naming the payment, the account and the gold it sells (${payWaiting})`,
       );
+      const paySent = await unreadableOnce(page, "/api/v1/wealth/gold/pay-spei");
       await payCheck.getByTestId("step-up-password").fill(password);
       await payCheck.getByTestId("step-up-submit").click();
       await payCheck.waitFor({ state: "detached" });
+      await payDrawer.getByTestId("unresolved").waitFor();
+      await payDrawer.getByTestId("unresolved-retry").click();
       const payReceipt = payDrawer.getByTestId("gold-pay-receipt");
       await payReceipt.waitFor();
+      await page.unroute("**/api/v1/wealth/gold/pay-spei");
+      check(oneKey(paySent), "a payment with an unreadable receipt is sent again with the same idempotency key: paid once");
       const goldPayment = sql(
         `SELECT o.clave_rastreo || '|' || o.monto || '|' || o.beneficiario_clabe || '|' || o.cuenta_vinculada_id || '|' || c.monto_mg || '|' || p.excedente_mxn
            FROM ifpe.pagos_oro_spei p

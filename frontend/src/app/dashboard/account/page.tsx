@@ -14,6 +14,7 @@ import { useFxConverter } from "@/components/wealth/fx-converter-drawer";
 import { LinkedAccountsSection } from "@/components/wealth/linked-accounts-section";
 import { WithdrawalDrawer } from "@/components/wealth/withdrawal-drawer";
 import { useLinkedAccounts } from "@/hooks/use-linked-accounts";
+import { UnreadableAnswer } from "@/lib/unresolved";
 import { ApiError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
 import { MODULOS_PROTOTIPO, SHOW_MOCK_PRODUCTS } from "@/lib/config";
@@ -99,7 +100,7 @@ export default function AccountPage() {
       // A 2xx means the money left: never claim a failure that may be false.
       const parsed = parseWithdrawalReceipt(body);
       if (!parsed || parsed.withdrawal.linked_account.id !== request.linked_account_id) {
-        throw new Error(UNREADABLE_RECEIPT);
+        throw new UnreadableAnswer(UNREADABLE_RECEIPT);
       }
       // The vault's socket brings the new balance; the ledger and the summary follow.
       void refresh();

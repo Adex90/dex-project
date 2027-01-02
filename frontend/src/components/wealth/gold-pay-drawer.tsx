@@ -6,6 +6,7 @@ import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type R
 import { useRouter } from "next/navigation";
 import { CheckCircle2, Copy } from "lucide-react";
 
+import { UnresolvedOperation, useUnresolved } from "@/components/ui/unresolved-operation";
 import { useDashboard } from "@/components/layout/dashboard-shell";
 import { useStepUp } from "@/components/security/step-up-provider";
 import { cx } from "@/components/ui/primitives";
@@ -20,6 +21,7 @@ import {
   useQuoteRounds,
 } from "@/components/wealth/gold-parts";
 import { ApiError, describeError } from "@/lib/api/client";
+import { UnreadableAnswer } from "@/lib/unresolved";
 import { api, newIdempotencyKey } from "@/lib/api/endpoints";
 import { writeToClipboard } from "@/lib/clipboard";
 import { formatMoney } from "@/lib/decimal";
@@ -120,6 +122,8 @@ function PayDialog({ onClose, goldMg, accounts, loadQuote, loadPreview, onPay }:
   const [error, setError] = useState<unknown>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<GoldPaymentReceipt | null>(null);
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  const held = useUnresolved<{ body: GoldPaymentRequest; destination: string }>("gold-pay", "/api/v1/wealth/gold/pay-spei");
   const [server, setServer] = useState<PreviewState>({ state: "idle" });
   const rounds = useQuoteRounds(loadQuote, { paused: receipt !== null, busy });
   // A quote that can no longer be acted on leaves no figures behind.
@@ -194,13 +198,23 @@ function PayDialog({ onClose, goldMg, accounts, loadQuote, loadPreview, onPay }:
     // The same payment retried keeps its key; another quote, amount or destination is a new one.
     const signature = JSON.stringify({ ...body, idempotency_key: null });
     if (attempt.current?.signature !== signature) attempt.current = { signature, key: newIdempotencyKey() };
+    await send({ body: { ...body, idempotency_key: attempt.current.key }, destination: destinationLabel });
+  }
+
+  async function send(request: { body: GoldPaymentRequest; destination: string }) {
+    const summary = `${formatMoney(request.body.amount)} MXN → ${request.destination}`;
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
-      setReceipt(await onPay({ ...body, idempotency_key: attempt.current.key }, destinationLabel));
+      const done = await onPay(request.body, request.destination);
+      held.release();
+      setSentTo(request.destination);
+      setReceipt(done);
     } catch (cause) {
-      if (cause instanceof ApiError && GOLD_NEEDS_NEW_QUOTE.has(cause.code)) {
+      if (held.failed(cause, { request, summary })) {
+        setError(cause);
+      } else if (cause instanceof ApiError && GOLD_NEEDS_NEW_QUOTE.has(cause.code)) {
         setNotice(t("gold.the_price_moved_review_the_new"));
         rounds.next();
       } else {
@@ -223,7 +237,23 @@ function PayDialog({ onClose, goldMg, accounts, loadQuote, loadPreview, onPay }:
     >
       {(close) =>
         receipt ? (
-          <PaymentReceipt receipt={receipt} destination={destinationLabel} onDone={close} />
+          <PaymentReceipt receipt={receipt} destination={sentTo ?? destinationLabel} onDone={close} />
+        ) : held.pending ? (
+          <UnresolvedOperation
+            summary={held.pending.summary}
+            busy={busy}
+            message={error !== null ? describeError(error) : null}
+            onRetry={() => held.pending && void send(held.pending.request)}
+            onStartOver={() => {
+              attempt.current = null;
+              held.release();
+              setAmount("");
+              setError(null);
+              setNotice(null);
+              // The quote on screen may be the one the held request used.
+              rounds.next();
+            }}
+          />
         ) : (
           <form onSubmit={onSubmit} noValidate className="space-y-4 px-5 py-5">
             <fieldset className="space-y-2" disabled={busy}>
@@ -579,7 +609,7 @@ export function useGoldPayment(): { open: () => void; drawer: ReactNode } {
       }
       // A 2xx means it paid: never claim a failure that may be false.
       const receipt = parseGoldPaymentReceipt(body);
-      if (!receipt || receipt.gold.quote_id !== request.quote_id) throw new Error(UNREADABLE_RECEIPT);
+      if (!receipt || receipt.gold.quote_id !== request.quote_id) throw new UnreadableAnswer(UNREADABLE_RECEIPT);
       void refresh();
       return receipt;
     },

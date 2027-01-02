@@ -10,6 +10,7 @@ import { CheckCircle2 } from "lucide-react";
 
 import { useDashboard } from "@/components/layout/dashboard-shell";
 import { cx } from "@/components/ui/primitives";
+import { UnresolvedOperation, useUnresolved } from "@/components/ui/unresolved-operation";
 import {
   FIELD_LABEL,
   FormMessage,
@@ -20,7 +21,8 @@ import {
   Row,
   useQuoteRounds,
 } from "@/components/wealth/gold-parts";
-import { ApiError } from "@/lib/api/client";
+import { ApiError, describeError } from "@/lib/api/client";
+import { UnreadableAnswer } from "@/lib/unresolved";
 import { api, newIdempotencyKey } from "@/lib/api/endpoints";
 import { formatMoney, fromUnits, toUnits } from "@/lib/decimal";
 import {
@@ -94,6 +96,7 @@ function TradeDialog({
   const [error, setError] = useState<unknown>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<GoldReceipt | null>(null);
+  const held = useUnresolved<GoldConvertRequest>("gold-trade", "/api/v1/ifpe/oro/convertir");
   const rounds = useQuoteRounds(loadQuote, { paused: receipt !== null, busy });
   // A quote that can no longer be acted on leaves no figures behind.
   const quote = quoteUnusable(rounds) ? null : rounds.quote;
@@ -127,13 +130,24 @@ function TradeDialog({
     // The same trade retried keeps its key; another quote, direction or amount is a new one.
     const signature = JSON.stringify([body.quote_id, body.direction, body.amount, body.expected_credit]);
     if (attempt.current?.signature !== signature) attempt.current = { signature, key: newIdempotencyKey() };
+    const pesos = `${formatMoney(preview.preview.mxn)} MXN`;
+    const gold = `${preview.preview.mg} mg XAU`;
+    const summary = body.direction === "MXN_TO_GOLD" ? `${pesos} → ${gold}` : `${gold} → ${pesos}`;
+    await send({ ...body, idempotency_key: attempt.current.key }, summary);
+  }
+
+  async function send(request: GoldConvertRequest, summary: string) {
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
-      setReceipt(await onTrade({ ...body, idempotency_key: attempt.current.key }));
+      const done = await onTrade(request);
+      held.release();
+      setReceipt(done);
     } catch (cause) {
-      if (cause instanceof ApiError && GOLD_NEEDS_NEW_QUOTE.has(cause.code)) {
+      if (held.failed(cause, { request, summary })) {
+        setError(cause);
+      } else if (cause instanceof ApiError && GOLD_NEEDS_NEW_QUOTE.has(cause.code)) {
         setNotice(t("gold.the_price_moved_review_the_new_2"));
         rounds.next();
       } else {
@@ -157,6 +171,22 @@ function TradeDialog({
       {(close) =>
         receipt ? (
           <TradeReceipt receipt={receipt} onDone={close} />
+        ) : held.pending ? (
+          <UnresolvedOperation
+            summary={held.pending.summary}
+            busy={busy}
+            message={error !== null ? describeError(error) : null}
+            onRetry={() => held.pending && void send(held.pending.request, held.pending.summary)}
+            onStartOver={() => {
+              attempt.current = null;
+              held.release();
+              setAmount("");
+              setError(null);
+              setNotice(null);
+              // The quote on screen may be the one the held request used.
+              rounds.next();
+            }}
+          />
         ) : (
           <form onSubmit={onSubmit} noValidate className="space-y-4 px-5 py-5">
             <div
@@ -378,7 +408,7 @@ export function useGoldTrade(): { open: (direction?: GoldDirection) => void; dra
       // A 2xx means it traded: never claim a failure that may be false.
       const receipt = parseGoldReceipt(body);
       if (!receipt || receipt.gold.quote_id !== request.quote_id || receipt.direction !== request.direction) {
-        throw new Error(UNREADABLE_RECEIPT);
+        throw new UnreadableAnswer(UNREADABLE_RECEIPT);
       }
       void refresh();
       return receipt;
