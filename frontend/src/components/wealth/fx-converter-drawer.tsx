@@ -275,6 +275,8 @@ function FxDialog({
             setAmount("");
             setError(null);
             setNotice(null);
+            // The quote on screen may be the one the held request used.
+            setRound((n) => n + 1);
           }}
         />
       ) : (

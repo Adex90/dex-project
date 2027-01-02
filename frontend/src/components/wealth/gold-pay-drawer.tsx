@@ -249,6 +249,8 @@ function PayDialog({ onClose, goldMg, accounts, loadQuote, loadPreview, onPay }:
               setAmount("");
               setError(null);
               setNotice(null);
+              // The quote on screen may be the one the held request used.
+              rounds.next();
             }}
           />
         ) : (

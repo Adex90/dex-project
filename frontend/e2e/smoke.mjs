@@ -2121,6 +2121,25 @@ try {
         `1,000.00 MXN buys ${showMg(ugBought)} of fine gold at ${showPrice(goldAsk)} a gram, rounded down to the microgram; the spread costs ${showCost(goldBuyCost)} against the mid`,
       );
       await shot(page, "gold-buy-drawer", { fullPage: false });
+      // A purchase that never reaches the server can be left behind on purpose, and the next one is new.
+      let lostKey = "";
+      await page.route("**/api/v1/ifpe/oro/convertir", async (route) => {
+        if (route.request().method() !== "POST") return route.continue();
+        lostKey = JSON.parse(route.request().postData()).idempotency_key;
+        return route.abort("connectionreset");
+      });
+      expectFailure("/api/v1/ifpe/oro/convertir");
+      await goldConfirm.click();
+      await goldDrawer.getByTestId("unresolved-other").click();
+      check(
+        (await goldDrawer.getByTestId("unresolved-warning").innerText()).includes("puede haberse realizado"),
+        "a different operation is offered only with the warning that the held one may have gone through",
+      );
+      await goldDrawer.getByTestId("unresolved-discard").click();
+      await page.unroute("**/api/v1/ifpe/oro/convertir");
+      check((await goldAmount.inputValue()) === "" && (await goldConfirm.isDisabled()), "starting over clears the amount");
+      await goldAmount.fill("1000");
+      await goldDrawer.getByTestId("gold-credit").filter({ hasText: "mg" }).waitFor();
       const goldSent = await unreadableOnce(page, "/api/v1/ifpe/oro/convertir");
       await goldConfirm.click();
       await goldDrawer.getByTestId("unresolved").waitFor();
@@ -2135,6 +2154,7 @@ try {
       await goldReceipt.waitFor();
       await page.unroute("**/api/v1/ifpe/oro/convertir");
       check(oneKey(goldSent), "the retry sends the same purchase with the same idempotency key");
+      check(lostKey !== "" && goldSent[0].idempotency_key !== lostKey, "the purchase started after leaving one behind has its own key");
       check(
         (await goldDrawer.getAttribute("data-step")) === "done" &&
           (await goldReceipt.getByTestId("gold-receipt-mg").innerText()) === `+${showMg(ugBought)}` &&
