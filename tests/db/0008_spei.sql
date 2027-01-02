@@ -67,10 +67,27 @@ BEGIN
 END
 $$;
 
+-- La solicitud de una captura del operador y su aprobación por el segundo (0041).
+CREATE FUNCTION pg_temp.aprobada(tx UUID) RETURNS TEXT[]
+LANGUAGE sql AS $$
+    SELECT ARRAY[
+      format($q$INSERT INTO ifpe.solicitudes_deposito (institucion_emisora, clave_rastreo, fecha_operacion, receptor_clabe,
+                                                      cuenta_id, monto, distinto_de_tx, motivo_distinto, solicitada_por)
+         SELECT institucion_emisora, clave_rastreo, fecha_operacion, receptor_clabe, cuenta_id, monto, distinto_de_tx,
+                CASE WHEN distinto_de_tx IS NOT NULL THEN motivo END, registrado_por
+           FROM ifpe.spei_inbound WHERE transaccion_id = %L$q$, tx),
+      format($q$UPDATE ifpe.solicitudes_deposito d
+                   SET estado = 'APROBADA', decidida_por = '0f000000-0000-0000-0000-0000000000f1', spei_inbound_id = s.id
+                  FROM ifpe.spei_inbound s
+                 WHERE s.transaccion_id = %L AND d.estado = 'PENDIENTE' AND d.clave_rastreo = s.clave_rastreo$q$, tx)
+    ]
+$$;
+
 -- Abono SPEI (DEPOSITO + registro ABONADO) como lo registra sc_spei, con la
 -- identidad 40012:20261001:<rastreo>. `sufijo` es una expresión SQL que se
 -- agrega a la referencia del DEPOSITO (reemplazos); `cols`/`vals`, columnas
--- adicionales del registro.
+-- adicionales del registro. Una captura del operador lleva la aprobación de
+-- otro en la misma transacción (0041).
 CREATE FUNCTION pg_temp.abono(tx UUID, cuenta UUID, clabe TEXT, rastreo TEXT, monto NUMERIC, origen TEXT,
                               por UUID DEFAULT NULL, sufijo TEXT DEFAULT $s$''$s$, cols TEXT DEFAULT '',
                               vals TEXT DEFAULT '')
@@ -90,9 +107,9 @@ LANGUAGE sql AS $$
                                               cuenta_id, monto, estado, transaccion_id, origen, registrado_por,
                                               raw_payload%s)
          VALUES ('40012', %L, '2026-10-01', %L, %L, %s, 'ABONADO', %L, %L, %L, '{}'%s)$q$,
-             cols, rastreo, clabe, cuenta, monto, tx, origen, por, vals),
-      'RESET ROLE'
-    ]
+             cols, rastreo, clabe, cuenta, monto, tx, origen, por, vals)]
+      || CASE origen WHEN 'OPERADOR' THEN pg_temp.aprobada(tx) ELSE '{}' END
+      || ARRAY['RESET ROLE']
 $$;
 
 -- Corrección (RETIRO 'spei-correccion:<id>') de un abono de Beto, como sc_spei.
@@ -171,8 +188,11 @@ $$;
 INSERT INTO kyc.clientes (id, tipo_persona, nombre, apellido_paterno, email, curp, estatus_kyc, kyc_verificado_en, nivel_riesgo_pld) VALUES
   ('a0000000-0000-0000-0000-00000000000a', 'FISICA', 'Ludwig', 'von Mises', 'ludwig@example.mx', 'MISL810929HDFSSD09', 'VERIFICADO', now(), 'BAJO'),
   ('b0000000-0000-0000-0000-00000000000b', 'FISICA', 'Murray', 'Rothbard',  'murray@example.mx', 'ROTM260302HDFTHR02', 'VERIFICADO', now(), 'BAJO'),
-  ('0f000000-0000-0000-0000-0000000000f0', 'FISICA', 'Operador', 'Cumplimiento', 'op@example.mx', NULL, 'VERIFICADO', now(), 'BAJO');
-INSERT INTO kyc.credenciales (cliente_id, password_hash, rol) VALUES ('0f000000-0000-0000-0000-0000000000f0', 'x', 'OPERADOR');
+  ('0f000000-0000-0000-0000-0000000000f0', 'FISICA', 'Operador', 'Cumplimiento', 'op@example.mx', NULL, 'VERIFICADO', now(), 'BAJO'),
+  ('0f000000-0000-0000-0000-0000000000f1', 'FISICA', 'Operador', 'Segundo', 'op2@example.mx', NULL, 'VERIFICADO', now(), 'BAJO');
+INSERT INTO kyc.credenciales (cliente_id, password_hash, rol) VALUES
+  ('0f000000-0000-0000-0000-0000000000f0', 'x', 'OPERADOR'),
+  ('0f000000-0000-0000-0000-0000000000f1', 'x', 'OPERADOR');
 INSERT INTO ifpe.reserva_custodia (id, institucion, tipo, numero_cuenta) VALUES
   ('e0000000-0000-0000-0000-00000000000e', 'Banco de México', 'BANXICO', 'SC-RES-001');
 INSERT INTO ifpe.cuentas (id, cliente_id, clabe) VALUES
@@ -224,9 +244,8 @@ SELECT pg_temp.debe_pasar('Distinto: captura del operador de otro pago con la mi
                                     estado, transaccion_id, origen, registrado_por, raw_payload, distinto_de_tx, motivo)
      VALUES ('40012', 'BASE0001', '2026-10-08', '646180157000000017', '1a000000-0000-0000-0000-00000000001a', 1000,
              'ABONADO', '7d000000-0000-0000-0000-000000000002', 'OPERADOR', '0f000000-0000-0000-0000-0000000000f0', '{}',
-             '7d000000-0000-0000-0000-000000000001', 'nomina semanal')$q$,
-  'RESET ROLE'
-]);
+             '7d000000-0000-0000-0000-000000000001', 'nomina semanal')$q$]
+  || pg_temp.aprobada('7d000000-0000-0000-0000-000000000002') || ARRAY['RESET ROLE']);
 
 -- Notificación retenida: siempre con su identidad.
 SELECT pg_temp.debe_fallar('Retención: un posible duplicado sin identidad', ARRAY[

@@ -13,7 +13,7 @@ export function useHeldRows<R>(
   rows: R[] | null,
   id: (row: R) => string,
   view = "",
-): { visible: R[] | null; held: number; show: () => void } {
+): { visible: R[] | null; held: number; show: () => void; release: () => void } {
   const [memo, setMemo] = useState<{ view: string; shown: ReadonlySet<string> | null; previous: R[] | null }>({
     view,
     shown: null,
@@ -34,5 +34,7 @@ export function useHeldRows<R>(
     visible: split?.visible ?? null,
     held: split?.held.length ?? 0,
     show: () => setMemo({ view, shown: rows === null ? null : new Set(rows.map(id)), previous: null }),
+    /** After the person's own addition: the next answer is shown whole. */
+    release: () => setMemo({ view, shown: null, previous: rows }),
   };
 }

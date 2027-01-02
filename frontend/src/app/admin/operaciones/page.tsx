@@ -4,6 +4,7 @@ import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type Keybo
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 
 import { useNow } from "@/components/admin/aml/parts";
+import { CapturedPaymentsDesk } from "@/components/admin/ops/captured-payments-desk";
 import { ClarificationDrawer } from "@/components/admin/ops/clarification-drawer";
 import { ClarificationsDesk } from "@/components/admin/ops/clarifications-desk";
 import { CompanyCaseDrawer } from "@/components/admin/ops/company-case-drawer";
@@ -23,20 +24,22 @@ import { StaleProvider } from "@/components/admin/stale";
 import { Changing } from "@/components/ui/data";
 import { useSession } from "@/hooks/use-session";
 import type { Uuid } from "@/lib/api/types";
+import { captureSummary } from "@/lib/captured-payments";
 import { deskSummary } from "@/lib/operations";
 import { t } from "@/lib/i18n";
 
-type OpsTab = "kyc" | "empresas" | "aclaraciones" | "oro";
+type OpsTab = "kyc" | "empresas" | "aclaraciones" | "pagos" | "oro";
 
 const TABS: { id: OpsTab; label: string }[] = [
   { id: "kyc", label: t("ops.kyc_pep_reviews") },
   { id: "empresas", label: t("ops.corporate_kyc_personas_morales") },
   { id: "aclaraciones", label: t("ops.spei_clarifications") },
+  { id: "pagos", label: t("ops.cap_tab") },
   { id: "oro", label: t("ops.gold_custody") },
 ];
 
 function parseTab(value: string | null): OpsTab {
-  return value === "aclaraciones" || value === "empresas" || value === "oro" ? value : "kyc";
+  return value === "aclaraciones" || value === "empresas" || value === "pagos" || value === "oro" ? value : "kyc";
 }
 
 /** How long a page-level confirmation stays on screen. */
@@ -154,8 +157,9 @@ function Tile({
  * The operations console (/admin/operaciones): the KYC review queue (files the
  * provider sent to human review, with the client's PEP declaration), the
  * corporate KYC queue (company records with their deed, legal representative
- * and beneficial owners), the SPEI clarifications desk (45-day answers) and
- * the gold in custody (trusts, bars and attestations).
+ * and beneficial owners), the SPEI clarifications desk (45-day answers), the
+ * SPEI payments entered by hand (another operator approves each one) and the
+ * gold in custody (trusts, bars and attestations).
  * The tab and the open record live in the URL
  * (`?tab=&expediente=&empresa=&aclaracion=&fideicomiso=`) so any view is deep-linkable.
  * Operators never see the compliance determination here: no risk level set by
@@ -204,11 +208,13 @@ function OperationsConsole() {
   const kyc = useHeldRows(queues.kyc, kycId);
   const companies = useHeldRows(queues.companies, companyId);
   const clarifications = useHeldRows(queues.clarifications, clarificationId);
-  const held = tab === "kyc" ? kyc.held : tab === "empresas" ? companies.held : tab === "aclaraciones" ? clarifications.held : 0;
+  const captures = useHeldRows(queues.captures, clarificationId);
+  const held = { kyc: kyc.held, empresas: companies.held, aclaraciones: clarifications.held, pagos: captures.held, oro: 0 }[tab];
   const showAll = () => {
     kyc.show();
     companies.show();
     clarifications.show();
+    captures.show();
   };
 
   const summary = useMemo(
@@ -221,7 +227,7 @@ function OperationsConsole() {
   const failed = Boolean(queues.error) && queues.lastUpdated !== null;
 
   if (!token) return null;
-  const nothingLoaded = queues.kyc === null && queues.clarifications === null && queues.companies === null;
+  const nothingLoaded = queues.kyc === null && queues.clarifications === null && queues.companies === null && queues.captures === null;
 
   return (
     <StaleProvider
@@ -293,6 +299,7 @@ function OperationsConsole() {
             kyc: queues.kyc?.length,
             empresas: queues.companies?.length,
             aclaraciones: summary ? summary.open + summary.inReview : undefined,
+            pagos: queues.captures ? captureSummary(queues.captures).pending : undefined,
           }}
         />
         </ScrollCue>
@@ -308,6 +315,19 @@ function OperationsConsole() {
             selectedId={aclaracion}
             onOpen={openClarification}
             now={now}
+          />
+        </TabPanel>
+        <TabPanel id="pagos" tab={tab}>
+          <CapturedPaymentsDesk
+            rows={captures.visible}
+            token={token}
+            // What the operator has just entered is not news to hold back.
+            onEntered={captures.release}
+            onChanged={(message) => {
+              setNotice(message);
+              refresh();
+            }}
+            onStale={refresh}
           />
         </TabPanel>
         <TabPanel id="oro" tab={tab}>

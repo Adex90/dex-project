@@ -40,6 +40,7 @@ use synthetic_capital::{
     reserva,
     sofom::puente,
     spei::{
+        depositos::{self, Decision, ResultadoCaptura},
         inbound::{self, Origen, SiNoAcreditable},
         outbound, IdentidadSpei,
     },
@@ -794,6 +795,28 @@ pub async fn verificar_invariantes_aml(pool: &PgPool) {
 }
 
 /// Como [`depositar`], con el origen indicado (webhook, captura del operador o demo).
+/// El segundo operador: aprueba lo que captura otro (0041).
+pub async fn segundo_operador(pool: &PgPool) -> Uuid {
+    operador_en_servicio(pool, "segundo@synthetic.mx", "segundo-de-pruebas-123").await;
+    sqlx::query_scalar("SELECT id FROM kyc.clientes WHERE email = 'segundo@synthetic.mx'")
+        .fetch_one(pool)
+        .await
+        .unwrap()
+}
+
+/// Captura de `operador`, aprobada por el segundo: el abono completo.
+pub async fn capturar(
+    pool: &PgPool,
+    cfg: &Config,
+    pago: &inbound::Abono,
+    operador: Uuid,
+) -> AppResult<ResultadoCaptura> {
+    let pedida = depositos::solicitar(pool, pago, None, operador).await?;
+    let id = pedida.solicitud.expect("una solicitud nueva").id;
+    let segundo = segundo_operador(pool).await;
+    depositos::decidir(pool, &cfg.spei, segundo, id, Decision::Aprobar, None).await
+}
+
 pub async fn depositar_por(pool: &PgPool, cfg: &Config, cuenta_id: Uuid, monto: &str, origen: Origen) -> Movimiento {
     let clabe: String = sqlx::query_scalar("SELECT clabe FROM ifpe.cuentas WHERE id = $1")
         .bind(cuenta_id)
@@ -801,10 +824,12 @@ pub async fn depositar_por(pool: &PgPool, cfg: &Config, cuenta_id: Uuid, monto: 
         .await
         .unwrap();
     let rastreo = format!("PRUEBA{}", &Uuid::new_v4().simple().to_string()[..20]);
-    let r =
-        inbound::abonar(pool, &cfg.pld, &cfg.spei, &abono(&clabe, monto, &rastreo), origen, SiNoAcreditable::Rechazar)
-            .await
-            .unwrap();
+    let pago = abono(&clabe, monto, &rastreo);
+    if let Origen::Operador(operador) = origen {
+        let r = capturar(pool, cfg, &pago, operador).await.unwrap();
+        return Movimiento { transaccion: r.transaccion.expect("abonado"), idempotente: r.idempotente };
+    }
+    let r = inbound::abonar(pool, &cfg.pld, &cfg.spei, &pago, origen, SiNoAcreditable::Rechazar).await.unwrap();
     Movimiento { transaccion: r.transaccion.expect("abonado"), idempotente: r.idempotente }
 }
 

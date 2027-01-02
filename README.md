@@ -75,6 +75,12 @@ IFPE vault and its custody reserve; the SOFOM never sees it.
   provider, queried at that moment, reports as returned, and never for their
   own order. A later notification with the same identity that names another
   order is held for review, not confirmed as a repeat.
+- **A second operator for manual deposits** (migration `0041`): any other payment
+  an operator enters by hand waits in `ifpe.solicitudes_deposito` and changes no
+  balance. Another operator approves it (credited in that transaction) or rejects
+  it; whoever entered it can only cancel it. The database refuses, at `COMMIT`, an
+  operator's credit without that approval. If the provider reports the payment
+  meanwhile, it is credited once, by the provider's notice.
 - **No double credit:** a payment's identity is issuing participant + tracking
   key + operation date (Banxico makes the tracking key unique per participant
   per day). A unique index plus a per-identity advisory lock mean concurrent
@@ -2657,6 +2663,12 @@ inventory is still the one checked (`backend/src/oro/fideicomisos.rs`).
     `RESUELTA` or `RECHAZADA` with the note (an open one can close at once);
     422 `ACLARACION_NOTA`, 409 `ACLARACION_TRANSICION` or
     `ACLARACION_CERRADA`.
+- **Payments entered by hand** (`?tab=pagos`, since `0041`): the incoming SPEI an
+  operator copies from the bank statement when the provider did not report it. The
+  form sends it for approval; another operator compares it and approves or rejects
+  it. A possible duplicate asks why it is a different payment. The list shows who
+  entered and who decided each one. A return of one of our orders is still entered
+  through the API only.
 - **The staff trail** (`ifpe.aclaraciones_pasos`): immutable, one row per
   step (the opening and each change of state) with both states, the note
   after the step, the operator and the database role. Only a trigger writes
@@ -2677,7 +2689,7 @@ inventory is still the one checked (`backend/src/oro/fideicomisos.rs`).
 - **The UI** (`frontend/src/app/admin/operaciones`,
   `frontend/src/components/admin/ops/`), in the "grafito" theme: seven tiles (files in
   review, declared PEP, company records, clarifications open, in review, due
-  within 7 days, overdue); the three queues polled every 30 s (paused while the
+  within 7 days, overdue); the queues polled every 30 s (paused while the
   tab is hidden, backing off after an error) with search and filters; a drawer
   per case, linkable (`?expediente=`, `?empresa=`, `?aclaracion=`). The KYC drawer opens with the
   PEP declaration, then the provider's similarity against both thresholds,
@@ -3210,10 +3222,11 @@ psql "$EMPTY_DATABASE_URL" -f tests/db/0015_ordenes_avanzadas.sql
 psql "$EMPTY_DATABASE_URL" -f tests/db/0016_cuentas_vinculadas.sql
 psql "$EMPTY_DATABASE_URL" -f tests/db/0017_kyc_declaraciones.sql
 psql "$EMPTY_DATABASE_URL" -f tests/db/0018_reserva_posiciones.sql
-# ... one suite per migration that has one, through 0037 (32 in all, each on its own empty
+# ... one suite per migration that has one, through 0041 (33 in all, each on its own empty
 # database; the CI matrix `sql-suites` in .github/workflows/ci.yml lists them):
 psql "$EMPTY_DATABASE_URL" -f tests/db/0036_fideicomiso_oro_y_b2b.sql
 psql "$EMPTY_DATABASE_URL" -f tests/db/0037_b2b_rbac_oraculo_y_contratos.sql
+psql "$EMPTY_DATABASE_URL" -f tests/db/0041_segundo_operador_en_depositos.sql
 cd frontend && npm test && npm run build
 FRONTEND_URL=http://localhost:3000 node e2e/smoke.mjs   # needs backend (MODO_DEMO=true) + next start
 # (the smoke also trades, pays with and verifies the demo trust's gold, onboards a persona moral with its
@@ -3229,6 +3242,45 @@ global `playwright` install, `PLAYWRIGHT_BROWSERS_PATH` at its browsers).
 through the `PGHOST`/`PGUSER`/`PGPASSWORD` variables), starts the backend with
 `MODO_DEMO` and two compliance officers, an operator and an auditor, and serves
 the frontend with `next start`; `stop` kills both by PID and drops the database.
+
+### Two operators on your own (demo only)
+
+A payment entered by hand is credited only when a second operator approves it (`0041`).
+On a local demo one person can play both. Simulated demo deposits need none of this.
+
+Set `MODO_DEMO=true`, `BOOTSTRAP_OPERADOR_EMAIL` (say `operador1@example.mx`) and
+`BOOTSTRAP_OPERADOR_PASSWORD` in `.env`, then start the backend and the frontend
+(`cd frontend && npm install && npm run dev`).
+
+1. **Second operator.** Register an account in the app with another email, sign out, and
+   promote it as `DEPLOYMENT.md` §10.3 describes. On the local database (it must answer
+   `UPDATE 1`):
+
+   ```bash
+   psql postgres://synthetic:synthetic@localhost:5432/synthetic_capital -c \
+     "UPDATE kyc.credenciales SET rol = 'OPERADOR'
+       WHERE cliente_id = (SELECT id FROM kyc.clientes WHERE email = 'operador2@example.mx')"
+   ```
+
+2. **Sign-in.** Each operator sets up two-step verification the first time. With
+   `MODO_DEMO=true` no email is sent: the emailed code is shown on screen. Add both
+   accounts to your authenticator app; one phone holds both entries. The first operator is
+   also asked to change the bootstrap password.
+3. **A client to pay.** Register a third account and verify its identity in the app (an
+   unverified client is refused with `KYC_NO_VERIFICADO`). The check is simulated: any
+   two images will do for the ID, but the selfie needs a camera. This prints a made-up
+   identity that passes the format rules; register with its name:
+
+   ```bash
+   cd frontend && node -e "import('./src/lib/kyc.ts').then(({ sampleIdentity, todayInMexicoCity }) => console.log(sampleIdentity(42, todayInMexicoCity())))"
+   ```
+
+4. **Enter and approve.** As the first operator, in `/admin/operaciones`: *Pagos
+   capturados* → *Capturar un pago*, with the client's CLABE. Then, signed in as the second
+   (a private window works), *Revisar* → *Aprobar*.
+
+Outside a demo, give the two accounts to two different people: the database checks the
+accounts, not who holds them.
 
 ### Dependency audits
 
@@ -3516,7 +3568,9 @@ the password is hashed, so a parallel burst cannot test more than 5 passwords.
 | GET | `/api/v1/reserva/prueba` | client: inclusion proofs for their account: the cash leaf with its breakdown, each open position in its asset's tree, its dollars in the USD tree and its gold in the gold tree |
 | POST | `/api/v1/reserva/verificar` | public: verify a proof, positions, dollar and gold balances included, against the published roots |
 | GET | `/api/v1/auditoria/ledger/{ifpe,sofom,mercado,divisas,oro}` | operator / auditor |
-| POST | `/api/v1/operaciones/depositos` | operator: manual entry of an incoming SPEI (5-digit `banco_emisor`, `fecha_operacion`, `clave_rastreo`); same path and same identity as the webhook, so a payment entered by hand and notified by the provider is credited once |
+| POST | `/api/v1/operaciones/depositos` | operator: enters an incoming SPEI by hand (5-digit `banco_emisor`, `fecha_operacion`, `clave_rastreo`). It waits for another operator and credits nothing yet (`0041`); same identity as the webhook, so a payment entered by hand and notified by the provider is credited once |
+| GET | `/api/v1/operaciones/depositos` | operator / auditor: the payments entered by hand, the ones waiting first |
+| POST | `/api/v1/operaciones/depositos/{id}` | operator: `APROBAR` (credits it) or `RECHAZAR` with a reason, by another operator; `CANCELAR` by whoever entered it |
 | POST | `/api/v1/operaciones/creditos`, `.../{id}/pagos`, `.../{id}/castigo` | operator: loans, collections, write-offs (losses absorbed by SOFOM capital) |
 | GET | `/api/v1/operaciones/isr` | operator: the ISR withheld from mutuum interest, paid to the SAT and still owed, by month |
 | POST | `/api/v1/operaciones/isr/enteros` | operator: records a payment of withheld ISR to the SAT (`periodo` `YYYY-MM`, `monto`, `referencia_sat`); never more than the month still owes (422 `ISR_ENTERO_EXCEDE`) |
