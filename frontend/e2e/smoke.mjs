@@ -160,6 +160,8 @@ const PUBLISHED_ISR = { 2025: "0.5000", 2026: "0.9000", 2027: "0.6800" };
 let isrNet = null;
 /** A second-pass amount of cash written without that net, as the app shows it. */
 const cashWith = (base) => formatAmount(toUnits(base) + isrNet);
+// While the two AUG1 buys are held the total is 0.00496 above that: 1.5504 at 1,612.40 is worth 2,499.86496
+// and cost 2,499.86, and with a fraction of a cent in the net that decides the rounding.
 const email = `e2e-${runId}@example.mx`;
 // Changed on the Security page at the end of the first pass: later sign-ins use the new one.
 let password = "austrian-school-1926";
@@ -719,7 +721,7 @@ try {
       await page.getByTestId("asset-back").click();
       await page.waitForURL("**/dashboard");
       await goldRow.filter({ hasText: "1.5504" }).waitFor();
-      await page.getByTestId("vault-total").filter({ hasText: cashWith("26234.56") }).waitFor();
+      await page.getByTestId("vault-total").filter({ hasText: cashWith("26234.56496") }).waitFor();
       check(vaultSockets.length === 2, "back on the Vault, the row reads 1.5504 and the total is unchanged");
       await page.mouse.move(0, 0);
       await shot(page, "vault-desktop-holding");
@@ -748,7 +750,7 @@ try {
         "on a phone the top movers and the collections are rows that swipe sideways, inside the page",
       );
       await openTab(page, "Vault");
-      await page.getByTestId("vault-total").filter({ hasText: cashWith("26234.56") }).waitFor();
+      await page.getByTestId("vault-total").filter({ hasText: cashWith("26234.56496") }).waitFor();
       await page.getByTestId("portfolio-line").waitFor();
       await shot(page, "vault-mobile");
       await openTab(page, "Cuenta");
@@ -934,7 +936,8 @@ try {
         `the amount step offers only the available ${cashWith("16134.56")} (the 100.00 the limit buy holds stays), takes the keyboard's focus, and needs an amount`,
       );
       await withdrawDrawer.getByTestId("withdraw-max").click();
-      check((await withdrawAmount.inputValue()) === formatAmount(withdrawMax), "Max enters all the available cash, and nothing held");
+      // The entry field drops trailing zeros: 16,156.30 reads "16,156.3".
+      check((await withdrawAmount.inputValue()) === formatAmount(withdrawMax).replace(/\.?0+$/, ""), "Max enters all the available cash, and nothing held");
       await withdrawAmount.fill(formatAmount(withdrawMax + 1_000_000n).replaceAll(",", ""));
       check(
         (await withdrawDrawer.getByTestId("withdraw-amount-hint").innerText()).includes("Es más que tu efectivo disponible") &&
