@@ -1,10 +1,11 @@
 export const INBOX = {
+  "inbox.loading": { en: "Loading your notifications…", es: "Cargando tus notificaciones…" },
   "inbox.notifications": { en: "Notifications", es: "Notificaciones" },
   "inbox.price_targets_reached_scheduled_purchases_transfers": { en: "Price targets reached, scheduled purchases, transfers and the changes to your account, all in one place. The last 90 days; your full history stays in Orders, Transfers and the security log.", es: "Precios objetivo alcanzados, compras programadas, transferencias y cambios en tu cuenta, todo en un solo lugar. Los últimos 90 días; tu historial completo sigue en Órdenes, Transferencias y el registro de seguridad.", routeA: { en: "Transfers and the changes to your account, all in one place. The last 90 days; your full history stays in Transfers and the security log.", es: "Transferencias y cambios en tu cuenta, todo en un solo lugar. Los últimos 90 días; tu historial completo sigue en Transferencias y el registro de seguridad." } },
   "inbox.activity": { en: "Activity", es: "Actividad" },
   "inbox.every_movement_of_your_money": { en: "Every movement of your money", es: "Cada movimiento de tu dinero" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "inbox.deposits_withdrawals_trades_and_fixed_term": { en: "Deposits, withdrawals, trades and fixed-term investments in one ledger, newest first, to the cent. Each line opens its transfer, its trade confirmation or its asset.", routeA: { en: "Deposits, withdrawals and trades in one ledger, newest first, to the cent." } },
+  "inbox.deposits_withdrawals_trades_and_fixed_term": { en: "Deposits, withdrawals, trades and fixed-term investments in one ledger, newest first, to the cent. Each line opens its transfer, its trade confirmation or its asset.", es: "Depósitos, retiros, operaciones e inversiones a plazo fijo en un solo libro, del más reciente al más antiguo, al centavo. Cada línea abre su transferencia, su confirmación de operación o su activo.", routeA: { en: "Deposits, withdrawals and trades in one ledger, newest first, to the cent.", es: "Depósitos, retiros y operaciones en un solo libro, del más reciente al más antiguo, al centavo." } },
   "inbox.you_are_up_to_date": { en: "You are up to date", es: "Estás al día" },
   "inbox.close": { en: "Close", es: "Cerrar" },
   "inbox.price_targets_scheduled_purchases_transfers_and": { en: "Price targets, scheduled purchases, transfers and security changes show up here.", es: "Aquí aparecen los precios objetivo, las compras programadas, las transferencias y los cambios de seguridad.", routeA: { en: "Transfers and security changes show up here.", es: "Aquí aparecen las transferencias y los cambios de seguridad." } },
@@ -35,7 +36,7 @@ export const INBOX = {
   "inbox.could_not_load_your_activity": { en: "Could not load your activity", es: "No se pudo cargar tu actividad" },
   "inbox.retry": { en: "Retry", es: "Reintentar" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "inbox.no_movements_yet_your_deposits_trades": { en: "No movements yet. Your deposits, trades and withdrawals will show here." },
+  "inbox.no_movements_yet_your_deposits_trades": { en: "No movements yet. Your deposits, trades and withdrawals will show here.", es: "Aún no hay movimientos. Aquí aparecerán tus depósitos, operaciones y retiros." },
   "inbox.no_yet": { en: "No {toLowerCase} yet.", es: "Aún no hay {toLowerCase}." },
   "inbox.load_older_movements": { en: "Load older movements", es: "Cargar movimientos anteriores" },
   "inbox.beginning_of_your_activity": { en: "Beginning of your activity", es: "Inicio de tu actividad" },
@@ -56,9 +57,9 @@ export const INBOX = {
   "inbox.scheduled_purchase_of": { en: "Scheduled purchase of {ticker}", es: "Compra programada de {ticker}" },
   "inbox.scheduled_purchase_of_did_not_happen": { en: "Scheduled purchase of {ticker} did not happen", es: "La compra programada de {ticker} no se realizó" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "inbox.deposit_received": { en: "Deposit received" },
+  "inbox.deposit_received": { en: "Deposit received", es: "Depósito recibido" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "inbox.a_deposit_went_back_to_the": { en: "A deposit went back to the sender" },
+  "inbox.a_deposit_went_back_to_the": { en: "A deposit went back to the sender", es: "Un depósito regresó al emisor" },
   "inbox.withdrawal_completed": { en: "Withdrawal completed", es: "Retiro completado" },
   "inbox.transfer_completed": { en: "Transfer completed", es: "Transferencia completada" },
   "inbox.withdrawal_came_back": { en: "Withdrawal came back", es: "El retiro se devolvió" },
@@ -91,7 +92,7 @@ export const INBOX = {
   "inbox.for_at": { en: "{n} for {amount} at {price}{every}", es: "{n} por {amount} a {price}{every}" },
   "inbox.your_account_could_not_receive_it": { en: "{amount}{n} · your account could not receive it", es: "{amount}{n} · tu cuenta no pudo recibirlo" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "inbox.the_money_is_back_in_your": { en: "{amount}{n} · the money is back in your vault" },
+  "inbox.the_money_is_back_in_your": { en: "{amount}{n} · the money is back in your vault", es: "{amount}{n} · el dinero está de vuelta en tu bóveda" },
   "inbox.we_will_let_you_know_as": { en: "We will let you know as soon as there is news.", es: "Te avisaremos en cuanto haya noticias." },
   "inbox.open_it_to_read_the_answer": { en: "Open it to read the answer.", es: "Ábrela para leer la respuesta." },
   "inbox.left": { en: "{count} {choice} left", es: "{count} {choice}" },
@@ -108,18 +109,18 @@ export const INBOX = {
   "inbox.today": { en: "Today", es: "Hoy" },
   "inbox.yesterday": { en: "Yesterday", es: "Ayer" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "inbox.deposits": { en: "Deposits" },
+  "inbox.deposits": { en: "Deposits", es: "Depósitos" },
   "inbox.withdrawals": { en: "Withdrawals", es: "Retiros" },
   "inbox.trades": { en: "Trades", es: "Operaciones" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "inbox.yield": { en: "Yield" },
+  "inbox.yield": { en: "Yield", es: "Rendimientos" },
   "inbox.market_order": { en: "Market order", es: "Orden a mercado" },
   "inbox.limit_order": { en: "Limit order", es: "Orden límite" },
   "inbox.stop_order": { en: "Stop order", es: "Orden stop" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "inbox.savings_plan": { en: "Savings plan" },
+  "inbox.savings_plan": { en: "Savings plan", es: "Plan de ahorro" },
   // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
-  "inbox.deposit": { en: "Deposit" },
+  "inbox.deposit": { en: "Deposit", es: "Depósito" },
   "inbox.transfer_received": { en: "Transfer received", es: "Transferencia recibida" },
   "inbox.withdrawal": { en: "Withdrawal", es: "Retiro" },
   "inbox.payment": { en: "Payment", es: "Pago" },

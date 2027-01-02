@@ -7,7 +7,7 @@
  * imports, which Node resolves without the bundler's `@/` alias).
  */
 
-import { formatAmount, toUnits } from "./decimal.ts";
+import { SCALE, divRoundHalfEven, formatAmount, fromUnits, toUnits } from "./decimal.ts";
 import {
   RESERVE_PROOF_STATUSES,
   SPEI_DIRECTIONS,
@@ -44,6 +44,47 @@ export function signedPercent(value: DecimalString, decimals = 2): SignedPercent
   if (shown.startsWith("-")) return { text: `−${shown.slice(1)}%`, trend: "down" };
   if (/[1-9]/.test(shown)) return { text: `+${shown}%`, trend: "up" };
   return { text: `${shown}%`, trend: "flat" };
+}
+
+/** "+$1,250.00", "−$1,368.16" or "$0.00": the sign says which way, by the cent shown. */
+export function signedMoney(value: DecimalString): { text: string; trend: Trend } {
+  const { trend } = signedPercent(value);
+  const money = `$${formatAmount(value.replace(/^-/, ""), 2)}`;
+  return { text: trend === "up" ? `+${money}` : trend === "down" ? `−${money}` : money, trend };
+}
+
+export interface UnrealizedPnl {
+  /** Value at the mid price minus what it cost, signed. */
+  amount: DecimalString;
+  /** What it cost: the principal, the positions' cost and the gold's average cost. */
+  cost: DecimalString;
+  /** Percent of that cost. */
+  onCost: DecimalString;
+  /** Percent of the whole balance with the investments at cost; null when that is not positive. */
+  onTotal: DecimalString | null;
+  /** Only gold is held: the sentence can say so. */
+  goldOnly: boolean;
+}
+
+/**
+ * The vault's unrealized profit or loss, or null when it cannot be said:
+ * nothing is held, an older backend sent no cost, or there is gold without a
+ * price to value it.
+ */
+export function unrealizedPnl(balance: VaultBalance, goldPriced: boolean): UnrealizedPnl | null {
+  const { unrealized_pnl_mxn: amount, cost_basis_mxn: cost } = balance;
+  if (amount === null || cost === null || toUnits(cost) <= 0n) return null;
+  if (toUnits(balance.gold_mg) > 0n && !goldPriced) return null;
+  const gain = toUnits(amount);
+  const atCost = toUnits(balance.total_mxn) - gain;
+  const percentOf = (base: bigint) => fromUnits(divRoundHalfEven(gain * 100n * 10n ** BigInt(SCALE), base));
+  return {
+    amount,
+    cost,
+    onCost: percentOf(toUnits(cost)),
+    onTotal: atCost > 0n ? percentOf(atCost) : null,
+    goldOnly: toUnits(balance.invested_assets) === 0n,
+  };
 }
 
 export interface MoneyParts {
@@ -151,6 +192,11 @@ export function parseVaultBalance(value: unknown): VaultBalance | null {
   if (!isRecord(value)) return null;
   const { total_mxn, available_cash, invested_assets, unrealized_pnl_percentage } = value;
   const held_cash = nonNegativeOrZero(value.held_cash);
+  // The profit or loss in pesos and its cost: absent from an older backend.
+  const pnl = value.unrealized_pnl_mxn ?? null;
+  const cost = value.cost_basis_mxn ?? null;
+  const unrealized_pnl_mxn = pnl === null ? null : isDecimalString(pnl) ? pnl : undefined;
+  const cost_basis_mxn = cost === null ? null : isNonNegative(cost) ? cost : undefined;
   // Dollars (migration 0030): absent from an older backend.
   const usd_cash = nonNegativeOrZero(value.usd_cash);
   const usd_cash_mxn = nonNegativeOrZero(value.usd_cash_mxn);
@@ -167,6 +213,8 @@ export function parseVaultBalance(value: unknown): VaultBalance | null {
     held_cash === null ||
     !isNonNegative(invested_assets) ||
     !isDecimalString(unrealized_pnl_percentage) ||
+    unrealized_pnl_mxn === undefined ||
+    cost_basis_mxn === undefined ||
     usd_cash === null ||
     usd_cash_mxn === null ||
     usd_mxn_rate === undefined ||
@@ -182,6 +230,8 @@ export function parseVaultBalance(value: unknown): VaultBalance | null {
     held_cash,
     invested_assets,
     unrealized_pnl_percentage,
+    unrealized_pnl_mxn,
+    cost_basis_mxn,
     usd_cash,
     usd_cash_mxn,
     usd_mxn_rate,

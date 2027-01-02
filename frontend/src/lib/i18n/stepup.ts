@@ -41,6 +41,9 @@ export const STEPUP = {
   "stepup.use_your_password": { en: "Use your password", es: "Usar tu contraseña" },
   "stepup.last_attempt_before_your_account_locks": { en: "Last attempt before your account locks for {LOCK_MINUTES} minutes.", es: "Último intento antes de que tu cuenta se bloquee durante {LOCK_MINUTES} minutos." },
   "stepup.attempts_left_before_your_account_locks": { en: "{remaining} attempts left before your account locks for {LOCK_MINUTES} minutes.", es: "Quedan {remaining} intentos antes de que tu cuenta se bloquee durante {LOCK_MINUTES} minutos." },
+  "stepup.sell_gold": { en: "Sell {goldMg}", es: "Vender {goldMg}" },
+  // [LEGAL_REVIEW] art. 105 LIC (Risk 70)
+  "stepup.pays_into_your_vault": { en: "Pays {amount} into your vault. A sale cannot be undone.", es: "Abona {amount} en tu bóveda. Una venta no se puede deshacer." },
   "stepup.withdraw": { en: "Withdraw {amount}", es: "Retirar {amount}" },
   "stepup.to_by_spei": { en: "To {account}, by SPEI", es: "A {account}, por SPEI" },
   "stepup.not_confirmed_nothing_was_sent": { en: "Not confirmed: nothing was sent.", es: "Sin confirmar: no se envió nada." },

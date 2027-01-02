@@ -93,7 +93,10 @@ export type StatementEntryKind =
   | "market_sell"
   // Currency conversions (migration 0030): the pesos that left or came in.
   | "fx_to_usd"
-  | "fx_to_mxn";
+  | "fx_to_mxn"
+  // Allocated gold (migration 0036): the pesos that bought it or that it brought in.
+  | "gold_buy"
+  | "gold_sell";
 
 export interface StatementEntry {
   date: string;
@@ -127,7 +130,11 @@ export interface AccountStatement {
   entries: StatementEntry[];
   trades: { buys: number; bought: DecimalString; sells: number; sold: DecimalString; commission: DecimalString };
   positions: { ticker: string; asset_name: string; quantity: DecimalString }[];
+  /** Allocated gold held at the end of the period, in milligrams; absent from an older server. */
+  gold_mg_at_close?: DecimalString | null;
   reference: string;
+  /** What the reference hashes beside the figures (docs/proof-of-reserve.md); absent from an older server. */
+  reference_inputs?: { version: "SC-EDC-v1"; client_id: string; account_id: string; movement_entries: string[]; order_entries: string[] };
   reserve_seal: ReserveSeal;
 }
 

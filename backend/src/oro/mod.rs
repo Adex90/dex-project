@@ -228,6 +228,15 @@ pub struct VistaTarifaCustodia {
     pub since: NaiveDate,
 }
 
+/// La comisión de custodia del mes en curso, como la cobraría su cierre si el
+/// saldo no cambiara (`ifpe.comision_custodia_oro`, la misma función del cobro).
+#[derive(Debug, Clone, Serialize)]
+pub struct VistaComisionMes {
+    /// "AAAA-MM", en la Ciudad de México.
+    pub period: String,
+    pub fee_mg: Decimal,
+}
+
 /// `GoldAccount`: el oro del cliente, su valor y las condiciones de su custodia.
 #[derive(Debug, Clone, Serialize)]
 pub struct VistaCuentaOro {
@@ -241,6 +250,8 @@ pub struct VistaCuentaOro {
     pub fineness: &'static str,
     pub price: Option<VistaPrecioOro>,
     pub custody_fee: Option<VistaTarifaCustodia>,
+    /// Estimada para el mes en curso; `null` sin cuenta en oro.
+    pub month_fee: Option<VistaComisionMes>,
 }
 
 /// Un movimiento de la cuenta en oro, como lo ve su dueño.
@@ -627,6 +638,24 @@ pub async fn cuenta(pool: &PgPool, config: &Config, cliente_id: Uuid) -> AppResu
     .await?;
     tx.commit().await?;
 
+    // Con la cuenta que la RLS del cliente acaba de devolver: la función es del rol del oro.
+    let comision_mes: Option<(NaiveDate, Decimal)> = match cuenta {
+        Some((cuenta_oro_id, _)) => {
+            let mut tx = db::begin_lectura(pool, Rol::Oro).await?;
+            let fila = sqlx::query_as(
+                "SELECT m.periodo, c.comision_mg \
+                   FROM (SELECT date_trunc('month', ifpe.dia_cdmx(now()))::date AS periodo) m, \
+                        ifpe.comision_custodia_oro($1, m.periodo) c",
+            )
+            .bind(cuenta_oro_id)
+            .fetch_one(&mut *tx)
+            .await?;
+            tx.commit().await?;
+            Some(fila)
+        }
+        None => None,
+    };
+
     let saldo = cuenta.map(|(_, s)| s).unwrap_or_default();
     let vista_precio = match &precio {
         Some(p) => {
@@ -654,6 +683,10 @@ pub async fn cuenta(pool: &PgPool, config: &Config, cliente_id: Uuid) -> AppResu
         fineness: "999.9",
         price: vista_precio,
         custody_fee: tarifa.map(|(annual_bps, since)| VistaTarifaCustodia { annual_bps, since }),
+        month_fee: comision_mes.map(|(periodo, comision_mg)| VistaComisionMes {
+            period: periodo.format("%Y-%m").to_string(),
+            fee_mg: mg_api(comision_mg),
+        }),
     })
 }
 

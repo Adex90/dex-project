@@ -48,15 +48,15 @@ import type { HistoryStatus, OrderHistoryEntry } from "@/types/market";
 const RELOAD_MS = 150;
 
 const BADGE: Readonly<Record<HistoryStatus, string>> = {
-  filled: "border-synthetic-yellow/50 bg-synthetic-yellow/10 text-synthetic-yellow",
+  filled: "border-control bg-surface-2 text-synthetic-yellow",
   cancelled: "border-border text-muted",
-  rejected: "border-danger/50 bg-danger-soft text-danger",
+  rejected: "border-danger bg-danger-soft text-danger",
 };
 
 const QUIET_BUTTON = cx(
   "inline-flex h-10 items-center gap-1.5 border border-border px-4",
   "text-[11px] font-semibold tracking-[0.18em] text-muted uppercase transition-colors",
-  "hover:border-synthetic-yellow/60 hover:text-synthetic-yellow disabled:cursor-wait disabled:opacity-60",
+  "hover:border-control hover:text-synthetic-yellow disabled:cursor-wait disabled:opacity-60",
   "focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none",
 );
 
@@ -108,7 +108,7 @@ export function OrderHistoryList({ token, className }: { token: string; classNam
       <header className="flex min-w-0 items-center gap-3 border-b border-border px-5 py-4 sm:px-6">
         <span
           aria-hidden
-          className="grid size-10 shrink-0 place-items-center rounded-xl bg-synthetic-yellow/10 text-synthetic-yellow ring-1 ring-synthetic-yellow/25"
+          className="grid shrink-0 place-items-center text-ink"
         >
           <History className="size-[18px]" />
         </span>

@@ -51,12 +51,21 @@ pub struct SaldoBoveda {
     /// el valor de las posiciones del mercado al precio vigente.
     #[serde(rename = "invested_assets")]
     pub invertido: Decimal,
-    /// Ganancia o pérdida no realizada sobre lo invertido, en por ciento:
-    /// (valor de las posiciones − su costo) / (mutuos + costo de las
-    /// posiciones). Los mutuos se llevan a costo y su interés se realiza al
-    /// liquidarse, así que solo el mercado la mueve; 0.00 sin inversiones.
+    /// Ganancia o pérdida no realizada, en por ciento de `cost_basis_mxn`:
+    /// (valor de las posiciones y del oro − su costo) / (mutuos + costo de
+    /// las posiciones y del oro). Los mutuos se llevan a costo y su interés se
+    /// realiza al liquidarse, así que solo el mercado y el oro la mueven; 0.00
+    /// sin inversiones.
     #[serde(rename = "unrealized_pnl_percentage")]
     pub rendimiento_no_realizado: Decimal,
+    /// Esa ganancia o pérdida en pesos, con signo.
+    #[serde(rename = "unrealized_pnl_mxn")]
+    pub ganancia_no_realizada: Decimal,
+    /// El costo sobre el que se mide: mutuos vigentes, costo de las posiciones
+    /// y costo promedio del oro según su último lote fiscal (0036). El oro no
+    /// cuenta mientras no haya precio con que valorarlo.
+    #[serde(rename = "cost_basis_mxn")]
+    pub costo_base: Decimal,
     /// Los dólares del cliente (migración 0030): su cuenta en dólares, en USD.
     #[serde(rename = "usd_cash")]
     pub dolares: Decimal,

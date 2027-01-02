@@ -409,7 +409,8 @@ test("errors of POST /kyc/verificar map to the next action", () => {
   );
   assert.equal(blocked?.action, "status");
   assert.equal(blocked?.lock, true);
-  assert.match(blocked?.message ?? "", /equipo de cumplimiento en /);
+  // No address is configured here, so the team is named without one.
+  assert.match(blocked?.message ?? "", /Contacta a nuestro equipo de cumplimiento\./);
   assert.equal(verificationProblem("KYC_EXPEDIENTE_NO_EDITABLE", "el expediente ya está en revisión; espera el resultado")?.action, "status");
   assert.equal(verificationProblem("IDENTIDAD_EN_USO", "x")?.action, "identity");
   assert.match(verificationProblem("IDENTIDAD_EN_USO", "x")?.message ?? "", /Esa CURP, ese RFC o esa clave de elector ya están vinculados a otra cu/);

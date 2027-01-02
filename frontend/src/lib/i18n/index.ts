@@ -31,6 +31,8 @@ import { TREASURY } from "./treasury.ts";
 import { BENEFICIARIES } from "./beneficiaries.ts";
 import { UI } from "./ui.ts";
 import { KYC } from "./kyc.ts";
+import { PUBLIC } from "./public.ts";
+import { FX } from "./fx.ts";
 
 export interface Message {
   en: string;
@@ -42,7 +44,7 @@ export interface Message {
   routeA?: { en: string; es?: string };
 }
 
-export const CATALOG = { ...SHELL, ...AUTH, ...DASHBOARD, ...ACCOUNT, ...ERRORS, ...AGREEMENTS, ...STEPUP, ...GOLD, ...RESERVE, ...TRANSFERS, ...DOCUMENTS, ...TAXES, ...TREASURY, ...BENEFICIARIES, ...UI, ...KYC, ...OWNERS, ...SECURITY, ...INBOX, ...VERIFY, ...ACCEPT, ...AML, ...OPS } satisfies Record<string, Message>;
+export const CATALOG = { ...SHELL, ...AUTH, ...DASHBOARD, ...ACCOUNT, ...ERRORS, ...AGREEMENTS, ...STEPUP, ...GOLD, ...RESERVE, ...TRANSFERS, ...DOCUMENTS, ...TAXES, ...TREASURY, ...BENEFICIARIES, ...UI, ...KYC, ...OWNERS, ...SECURITY, ...INBOX, ...VERIFY, ...ACCEPT, ...AML, ...OPS, ...PUBLIC, ...FX } satisfies Record<string, Message>;
 
 export type MessageKey = keyof typeof CATALOG;
 

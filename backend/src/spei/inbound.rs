@@ -1,6 +1,7 @@
-//! SPEI recibidos: notificación del proveedor (webhook firmado) o captura
-//! manual del operador. Ambos caminos pasan por [`abonar`], así que comparten
-//! una sola identidad de pago y un pago nunca se abona dos veces.
+//! SPEI recibidos: notificación del proveedor (webhook firmado, [`abonar`]) o
+//! captura manual de un operador que aprueba otro ([`depositos`]). Ambos
+//! caminos comparten el mismo abono y una sola identidad de pago: un pago nunca
+//! se abona dos veces.
 //!
 //! Una sola transacción con el rol `sc_ifpe`:
 //!
@@ -40,7 +41,7 @@
 //!   rastreo): una captura manual con la fecha o la clave de emisor
 //!   equivocadas, o un abono anterior a 0005, no se vuelve a acreditar. Dos
 //!   identidades informadas por el proveedor nunca son duplicado una de otra.
-//!   El operador puede declarar que un pago es distinto ([`abonar_pago_distinto`]);
+//!   El operador puede declarar que un pago es distinto ([`PagoDistinto`]);
 //! - el webhook nunca responde un 409 sin registro: un posible duplicado o una
 //!   identidad reutilizada se retiene ([`retener`]) y se confirma; el
 //!   operador lo resuelve;
@@ -58,7 +59,9 @@ use sqlx::{FromRow, PgPool};
 use uuid::Uuid;
 
 use super::{
-    clabe, outbound,
+    clabe,
+    depositos::{self, Aprobacion, DepositoSolicitado},
+    outbound,
     pasarela::{EstadoProveedor, Pasarela},
     validar_monto_spei, CausaDevolucion, IdentidadSpei,
 };
@@ -163,6 +166,25 @@ pub struct PagoDistinto {
     pub motivo: String,
 }
 
+impl PagoDistinto {
+    /// Con su motivo recortado y legible.
+    pub(super) fn validado(&self) -> AppResult<Self> {
+        let motivo = self.motivo.trim();
+        if !(5..=200).contains(&motivo.chars().count()) || !crate::texto::es_legible(motivo, false) {
+            return Err(AppError::validacion("el motivo debe tener de 5 a 200 caracteres"));
+        }
+        Ok(Self { transaccion_id: self.transaccion_id, motivo: motivo.to_owned() })
+    }
+}
+
+/// Lo que solo tiene el abono de una captura: la aprobación de otro operador y
+/// el abono previo del que se declaró distinto.
+#[derive(Debug, Clone, Copy)]
+struct Captura<'a> {
+    distinto: Option<&'a PagoDistinto>,
+    aprobacion: Aprobacion,
+}
+
 /// Datos del registro que no vienen de la notificación.
 #[derive(Debug, Clone, Copy, Default)]
 struct Vinculos<'a> {
@@ -174,7 +196,8 @@ struct Vinculos<'a> {
 #[derive(Debug, Clone, Copy)]
 pub enum Origen {
     Webhook,
-    /// Captura manual (conciliación) por el operador indicado.
+    /// Captura manual (conciliación) por el operador indicado. Un abono lo
+    /// aprueba otro ([`depositos`]); la devolución de una orden, el proveedor.
     Operador(Uuid),
     /// Depósito simulado de `MODO_DEMO`.
     Demo,
@@ -367,41 +390,42 @@ pub async fn abonar(
     si_no_acreditable: SiNoAcreditable,
 ) -> AppResult<ResultadoAbono> {
     validar_monto_spei(abono.monto)?;
-    db::con_reintentos(|| abonar_tx(pool, cfg, abono, origen, si_no_acreditable, None)).await
+    db::con_reintentos(|| abonar_tx(pool, cfg, abono, origen, si_no_acreditable)).await
 }
 
-/// Captura del operador de un pago que la búsqueda de posibles duplicados
-/// confunde con un abono previo (`distinto.transaccion_id`): el operador
-/// confirmó que es otro pago. Solo se ignora ese abono; queda auditado en el
-/// registro (`distinto_de_tx`, `motivo`, `registrado_por`) y la base de datos
-/// exige que el abono previo sea de la misma cuenta, monto y clave de rastreo.
-pub async fn abonar_pago_distinto(
+/// Abona una captura del operador que otro aprobó ([`depositos`]): el abono y la
+/// aprobación son una sola transacción. Lleva a quien la pidió como
+/// `registrado_por`. Si el pago se declaró distinto de un abono previo, solo se
+/// ignora ese, y la base de datos exige que sea de la misma cuenta, monto y
+/// clave de rastreo.
+pub(super) async fn abonar_aprobado(
     pool: &PgPool,
-    _aml: &ConfigAml,
     cfg: &ConfigSpei,
-    abono: &Abono,
-    operador_id: Uuid,
-    distinto: &PagoDistinto,
+    solicitud: &DepositoSolicitado,
+    aprobacion: Aprobacion,
 ) -> AppResult<ResultadoAbono> {
-    validar_monto_spei(abono.monto)?;
-    let motivo = distinto.motivo.trim();
-    if !(5..=200).contains(&motivo.chars().count()) || !crate::texto::es_legible(motivo, false) {
-        return Err(AppError::validacion("el motivo debe tener de 5 a 200 caracteres"));
-    }
-    let distinto = PagoDistinto { transaccion_id: distinto.transaccion_id, motivo: motivo.to_owned() };
-    db::con_reintentos(|| {
-        abonar_tx(pool, cfg, abono, Origen::Operador(operador_id), SiNoAcreditable::Rechazar, Some(&distinto))
+    let (abono, distinto) = solicitud.abono(aprobacion.operador_id)?;
+    let identidad = abono.identidad.canonica();
+    let captura = Captura { distinto: distinto.as_ref(), aprobacion };
+    let origen = Origen::Operador(solicitud.solicitada_por);
+    db::con_reintentos(|| async {
+        let mut tx = db::begin(pool, Rol::Spei).await?;
+        bloquear_identidad(&mut tx, &identidad).await?;
+        if let Some(ya_aprobada) = depositos::bloquear_para_aprobar(&mut tx, aprobacion).await? {
+            return Ok(ya_aprobada);
+        }
+        abonar_en(tx, pool, cfg, &abono, origen, SiNoAcreditable::Rechazar, Some(captura)).await
     })
     .await
 }
 
 /// Por qué la cuenta destino no puede recibir.
-enum Destino {
+pub(super) enum Destino {
     Acreditable { cuenta_id: Uuid, perfil: pld::PerfilCliente },
     NoAcreditable { cuenta_id: Option<Uuid>, causa: CausaDevolucion, error: AppError },
 }
 
-async fn resolver_destino(tx: &mut Tx, abono: &Abono) -> AppResult<Destino> {
+pub(super) async fn resolver_destino(tx: &mut Tx, abono: &Abono) -> AppResult<Destino> {
     let no = |cuenta_id, causa, error| Ok(Destino::NoAcreditable { cuenta_id, causa, error });
     if !clabe::es_valida(&abono.receptor_clabe) {
         return no(None, CausaDevolucion::CuentaInexistente, AppError::validacion("CLABE receptora inválida"));
@@ -431,7 +455,7 @@ async fn resolver_destino(tx: &mut Tx, abono: &Abono) -> AppResult<Destino> {
 }
 
 /// Todas las notificaciones (y anulaciones) del mismo pago, de una en una.
-async fn bloquear_identidad(tx: &mut Tx, identidad: &str) -> AppResult<()> {
+pub(super) async fn bloquear_identidad(tx: &mut Tx, identidad: &str) -> AppResult<()> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1, 0))")
         .bind(format!("spei-inbound:{identidad}"))
         .execute(&mut **tx)
@@ -445,14 +469,33 @@ async fn abonar_tx(
     abono: &Abono,
     origen: Origen,
     si_no_acreditable: SiNoAcreditable,
-    distinto: Option<&PagoDistinto>,
+) -> AppResult<ResultadoAbono> {
+    let mut tx = db::begin(pool, Rol::Spei).await?;
+    bloquear_identidad(&mut tx, &abono.identidad.canonica()).await?;
+    abonar_en(tx, pool, cfg, abono, origen, si_no_acreditable, None).await
+}
+
+/// El abono, con el candado de la identidad ya tomado en `tx`.
+async fn abonar_en(
+    mut tx: Tx,
+    pool: &PgPool,
+    cfg: &ConfigSpei,
+    abono: &Abono,
+    origen: Origen,
+    si_no_acreditable: SiNoAcreditable,
+    captura: Option<Captura<'_>>,
 ) -> AppResult<ResultadoAbono> {
     let identidad = abono.identidad.canonica();
-    let mut tx = db::begin(pool, Rol::Spei).await?;
-    bloquear_identidad(&mut tx, &identidad).await?;
+    let distinto = captura.and_then(|c| c.distinto);
     let mut vinculos = Vinculos { reemplaza_a: None, distinto };
     if let Some(vigente) = buscar(&mut tx, &abono.identidad).await? {
         if !anulado(&mut tx, vigente.id).await? {
+            if captura.is_some() {
+                return Err(AppError::conflicto(
+                    "SPEI_YA_REGISTRADO",
+                    format!("ese pago ya se registró por otro camino (registro {}): rechace la solicitud", vigente.id),
+                ));
+            }
             return repeticion(&mut tx, vigente, abono, &identidad).await;
         }
         // La captura con esta identidad se anuló: este pago la reemplaza.
@@ -522,6 +565,9 @@ async fn abonar_tx(
     if d.decision == Decision::Retener {
         aml::retener(&mut tx, &d).await?;
     }
+    if let Some(c) = captura {
+        depositos::aprobar(&mut tx, c.aprobacion, spei.id).await?;
+    }
     tx.commit().await?;
     tracing::info!(%identidad, monto = %abono.monto, cuenta = %cuenta_id, "SPEI recibido abonado");
     Ok(ResultadoAbono { spei, transaccion: Some(t), idempotente: false })
@@ -556,6 +602,14 @@ async fn buscar(tx: &mut Tx, id: &IdentidadSpei) -> AppResult<Option<SpeiInbound
     .await?)
 }
 
+/// El registro vigente de la identidad, si no se anuló.
+pub(super) async fn vigente(tx: &mut Tx, id: &IdentidadSpei) -> AppResult<Option<SpeiInbound>> {
+    match buscar(tx, id).await? {
+        Some(r) if !anulado(tx, r.id).await? => Ok(Some(r)),
+        _ => Ok(None),
+    }
+}
+
 async fn anulado(tx: &mut Tx, spei_inbound_id: Uuid) -> AppResult<bool> {
     Ok(sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM ifpe.spei_anulaciones WHERE spei_inbound_id = $1)")
         .bind(spei_inbound_id)
@@ -568,7 +622,12 @@ async fn anulado(tx: &mut Tx, spei_inbound_id: Uuid) -> AppResult<bool> {
 /// datos = conflicto que requiere revisión; nunca se abona. Si el registro
 /// previo es una captura errónea, el operador la anula y el pago real se
 /// registra como su reemplazo.
-async fn repeticion(tx: &mut Tx, previa: SpeiInbound, abono: &Abono, identidad: &str) -> AppResult<ResultadoAbono> {
+pub(super) async fn repeticion(
+    tx: &mut Tx,
+    previa: SpeiInbound,
+    abono: &Abono,
+    identidad: &str,
+) -> AppResult<ResultadoAbono> {
     // Una devolución ya aplicada solo se repite si devuelve la misma orden:
     // otra clave de rastreo devuelta es otro pago (p. ej. la captura del
     // operador se aplicó a la orden equivocada) y queda para revisión.
@@ -858,7 +917,7 @@ pub async fn capturar_devolucion(
             }
         }
     }
-    db::con_reintentos(|| abonar_tx(pool, cfg, abono, origen, SiNoAcreditable::Rechazar, None)).await
+    db::con_reintentos(|| abonar_tx(pool, cfg, abono, origen, SiNoAcreditable::Rechazar)).await
 }
 
 /// Busca un abono que muy probablemente sea el mismo pago con otra identidad:
@@ -873,7 +932,7 @@ pub async fn capturar_devolucion(
 /// proveedor, los que también informó el proveedor: dos identidades del
 /// proveedor son dos pagos (la misma clave de rastreo otro día o de otro
 /// emisor es legítima).
-async fn exigir_sin_duplicado(
+pub(super) async fn exigir_sin_duplicado(
     tx: &mut Tx,
     abono: &Abono,
     cuenta_id: Uuid,

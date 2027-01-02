@@ -20,14 +20,13 @@
 //!   un cliente suele tener entera.
 //! - **Respuesta.** `429` con `{"error": {"codigo": "REINTENTAR"}}` y
 //!   `Retry-After`, como el borde, así que el cliente ve lo mismo en las dos capas.
-//! - **Dónde se cuenta.** [`AlmacenLimites`] es la frontera; [`EnMemoria`], la
-//!   única implementación: **cada proceso cuenta por su lado**. Con N tareas
-//!   detrás del balanceador, una IP puede llegar a N veces la cuota, y reiniciar
-//!   una tarea borra sus cuentas. Un límite exacto con varias tareas necesita un
-//!   almacén compartido (Redis o ElastiCache) que cumpla lo que pide el trait;
-//!   mientras, el límite global es el del borde: el WAF cuenta por IP entre todas
-//!   las tareas. El bloqueo de la cuenta tras cinco fallos no depende de esto:
-//!   vive en la base de datos.
+//! - **Dónde se cuenta.** [`AlmacenLimites`] es la frontera. Por omisión,
+//!   [`EnMemoria`]: **cada proceso cuenta por su lado**. Con N tareas detrás del
+//!   balanceador, una IP puede llegar a N veces la cuota, y reiniciar una tarea
+//!   borra sus cuentas; el límite global es el del borde: el WAF cuenta por IP
+//!   entre todas las tareas. Con `HTTP_LIMITE_REDIS_URL`, las tareas cuentan
+//!   juntas ([`EnRedis`]) y el límite es exacto. El bloqueo de la cuenta tras
+//!   cinco fallos no depende de esto: vive en la base de datos.
 
 use std::{
     future::Future,
@@ -47,7 +46,7 @@ use axum::{
 };
 use governor::{clock::Clock, DefaultKeyedRateLimiter, Quota, RateLimiter};
 
-use super::extraccion::ip_cliente;
+use super::{extraccion::ip_cliente, limites_redis::EnRedis};
 use crate::{
     config::{Cuota, LimitesHttp, LimitesPorIp},
     error::AppError,
@@ -144,11 +143,14 @@ impl AlmacenLimites for EnMemoria {
     }
 }
 
+pub(super) fn periodo(cuota: Cuota) -> Duration {
+    Duration::from_nanos(60_000_000_000 / u64::from(cuota.por_minuto.max(1)))
+}
+
 /// GCRA: una petición más cada `60 s / por_minuto`, hasta `rafaga` seguidas.
 fn gcra(cuota: Cuota) -> Quota {
-    let periodo = Duration::from_nanos(60_000_000_000 / u64::from(cuota.por_minuto.max(1)));
     let rafaga = NonZeroU32::new(cuota.rafaga).unwrap_or(NonZeroU32::MIN);
-    Quota::with_period(periodo).expect("el periodo es mayor que 0").allow_burst(rafaga)
+    Quota::with_period(periodo(cuota)).expect("el periodo es mayor que 0").allow_burst(rafaga)
 }
 
 /// Una IPv4 tal cual (también la escrita como IPv6, `::ffff:a.b.c.d`); una IPv6
@@ -185,7 +187,17 @@ pub struct Limitadores {
 
 impl Limitadores {
     pub fn nuevos(http: &LimitesHttp) -> Self {
-        Self::con_almacen(http, EnMemoria::nuevo(&http.por_ip))
+        let almacen: Arc<dyn AlmacenLimites> = match http.por_ip_redis.as_ref().map(|u| EnRedis::nuevo(u, &http.por_ip))
+        {
+            None => EnMemoria::nuevo(&http.por_ip),
+            Some(Ok(redis)) => redis,
+            // `Config` ya la revisó: aquí solo queda contar en memoria.
+            Some(Err(error)) => {
+                tracing::error!(%error, "límites por IP: cada tarea cuenta por su lado");
+                EnMemoria::nuevo(&http.por_ip)
+            }
+        };
+        Self::con_almacen(http, almacen)
     }
 
     /// Con otro almacén: uno compartido entre tareas, o el de una prueba.

@@ -7,6 +7,7 @@ import { FileText, ListTree, ScrollText } from "lucide-react";
 import { ClientPanel } from "@/components/admin/aml/client-panel";
 import { ClientReviewDrawer } from "@/components/admin/aml/client-review";
 import { Dialog } from "@/components/admin/aml/dialog";
+import { DualKey } from "@/components/admin/aml/dual-key";
 import { FreezePanel, ManualFreezeDialog } from "@/components/admin/aml/freeze-panel";
 import { HistoryTimeline } from "@/components/admin/aml/history-timeline";
 import {
@@ -22,7 +23,7 @@ import {
 } from "@/components/admin/aml/parts";
 import { ResolutionForm } from "@/components/admin/aml/resolution-form";
 import { ScoreBreakdown } from "@/components/admin/aml/score-breakdown";
-import { TransactionContext } from "@/components/admin/aml/transaction-context";
+import { OccurrencePicker, TransactionContext } from "@/components/admin/aml/transaction-context";
 import { UifFolioForm } from "@/components/admin/aml/uif-folio-form";
 import { Alert, Badge, Button, Skeleton } from "@/components/ui/primitives";
 import { ApiError, describeError } from "@/lib/api/client";
@@ -32,12 +33,16 @@ import {
   DECISION_LABEL,
   ORIGIN_LABEL,
   REPORT_TYPE_LABEL,
+  alertOccurrences,
   canAct,
   canRecordUifFolio,
+  daysToDeadline,
+  defaultOccurrence,
   isOpen,
   isUuid,
   type Thresholds,
 } from "@/lib/aml";
+import { formatTaxDate } from "@/lib/taxes";
 import { EXPIRED_LOGIN_PATH } from "@/lib/session";
 import { useAuthStore } from "@/store/auth";
 import { t } from "@/lib/i18n";
@@ -89,7 +94,11 @@ function CaseHeader({ a, thresholds, me, now }: { a: DetalleAlertaAml["alerta"];
             [
               t("aml.uif_deadline"),
               reportDue ? (
-                <span key="u">
+                // A deadline within the week stands out as a band, not only in red.
+                <span
+                  key="u"
+                  className={daysToDeadline(a.fecha_limite_reporte, now) < 7 ? "border-l-2 border-danger bg-danger-soft py-0.5 pl-2" : undefined}
+                >
                   <DeadlineText fechaLimite={a.fecha_limite_reporte} now={now} />{" "}
                   <span className="text-muted">
                     · <MxTime at={a.fecha_limite_reporte} />
@@ -139,7 +148,7 @@ function CaseHeader({ a, thresholds, me, now }: { a: DetalleAlertaAml["alerta"];
                     t("aml.uif_folio"),
                     <span key="f">
                       <span className="font-mono">{a.folio_uif}</span>
-                      {a.reportada_uif_en ? <span className="text-muted">{" "}{tx("aml.filed", { reportada_uif_en: a.reportada_uif_en })}</span> : null}
+                      {a.reportada_uif_en ? <span className="text-muted">{" "}{tx("aml.filed", { reportada_uif_en: formatTaxDate(a.reportada_uif_en) })}</span> : null}
                     </span>,
                   ],
                 ] as [string, React.ReactNode][])
@@ -163,11 +172,12 @@ function DictamenRecord({ a, me }: { a: DetalleAlertaAml["alerta"]; me: Uuid }) 
         </div>
       ) : null}
       {a.dictamen_propuesto ? (
-        <div className="space-y-1 rounded-lg border border-info/30 bg-info-soft p-3">
+        <div className="space-y-1 border border-info bg-info-soft p-3">
           <p className="text-xs font-semibold text-info">
             {tx("aml.false_positive_proposal_by_awaiting_a", { propuesta_por: personLabel(a.propuesta_por, me) })}
           </p>
           <p className="text-[13px] whitespace-pre-wrap text-ink">{a.dictamen_propuesto}</p>
+          <DualKey first={personLabel(a.propuesta_por, me)} />
         </div>
       ) : null}
       {a.legado_analista ? <p className="text-xs text-muted">{tx("aml.legacy_analyst", { legado_analista: a.legado_analista })}</p> : null}
@@ -181,7 +191,7 @@ function OtherAlerts({ alertas, onOpen }: { alertas: AlertaAml[]; onOpen: (id: U
       {alertas.length === 0 ? (
         <p className="text-xs text-muted">{t("aml.no_other_alerts")}</p>
       ) : (
-        <ul className="divide-y divide-border rounded-lg border border-border">
+        <ul className="divide-y divide-rule border-y border-rule">
           {alertas.map((o) => (
             <li key={o.id}>
               <button
@@ -251,6 +261,8 @@ export function AlertDrawer({
   const [freezing, setFreezing] = useState(false);
   const [reviewing, setReviewing] = useState(false);
   const [shownId, setShownId] = useState(alertId);
+  // The occurrence chosen in the case file; null shows the one that set the score.
+  const [picked, setPicked] = useState<Uuid | null>(null);
 
   // Another alert opened from this drawer: start clean.
   if (shownId !== alertId) {
@@ -261,6 +273,7 @@ export function AlertDrawer({
     setConflict(null);
     setFreezing(false);
     setReviewing(false);
+    setPicked(null);
   }
 
   useEffect(() => {
@@ -307,6 +320,8 @@ export function AlertDrawer({
 
   const a = detalle?.alerta ?? null;
   const freeze = detalle?.congelamiento ?? null;
+  const occurrences = detalle && a ? alertOccurrences(a, detalle.evaluaciones) : [];
+  const selected = occurrences.find((o) => o.evaluation.id === picked) ?? defaultOccurrence(occurrences);
   const restricted = freeze?.estado === "ACTIVO";
   const mayFreeze = Boolean(detalle && canAct(role) && detalle.cliente.id !== me && !restricted);
   const notFound = !validId || (error instanceof ApiError && error.status === 404);
@@ -333,7 +348,7 @@ export function AlertDrawer({
         ) : null}
         {conflict ? (
           <div className="px-5 pt-4">
-            <Alert tone="warning" title={t("aml.the_alert_changed")}>
+            <Alert band tone="warning" title={t("aml.the_alert_changed")}>
               {tx("aml.the_case_file_was_refreshed", { conflict })}
             </Alert>
           </div>
@@ -364,8 +379,9 @@ export function AlertDrawer({
           <>
             <CaseHeader a={a} thresholds={thresholds} me={me} now={now} />
             <DictamenRecord a={a} me={me} />
-            <ScoreBreakdown alerta={a} evaluaciones={detalle.evaluaciones} thresholds={thresholds} />
-            <TransactionContext detalle={detalle} />
+            <OccurrencePicker occurrences={occurrences} total={a.ocurrencias} selected={selected} onSelect={setPicked} />
+            <ScoreBreakdown alerta={a} occurrences={occurrences} selected={selected} thresholds={thresholds} />
+            <TransactionContext detalle={detalle} selected={selected} />
             <ClientPanel
               cliente={detalle.cliente}
               cuentas={detalle.cuentas}

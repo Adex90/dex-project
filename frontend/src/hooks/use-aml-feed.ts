@@ -70,12 +70,12 @@ function isAbort(error: unknown): boolean {
 /**
  * Data of the compliance console, polled every POLL_INTERVAL_MS (§5.4):
  *
- * - the first page of the current filters (page mode), then every 10 s the
+ * - the first page of the current filters (page mode), then every 30 s the
  *   alerts updated since the previous response's `servidor_en` minus 60 s (poll
  *   mode, all states), merged by id keeping the newest copy; a full poll page
  *   triggers an immediate follow-up from its last row;
  * - the summary counters, and the requests / freezes while their tab is visible;
- * - pauses while the tab is hidden, backs off on errors (10 s doubling to 60 s)
+ * - pauses while the tab is hidden, backs off on errors (30 s doubling to 120 s)
  *   and signs out on a 401; one AbortController per request, aborted on unmount
  *   and when the filters change.
  */

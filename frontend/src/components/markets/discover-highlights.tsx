@@ -1,5 +1,6 @@
 "use client";
 
+import { placeholderRef } from "@/lib/motion";
 import { useId, type ReactNode } from "react";
 import Link from "next/link";
 import { ArrowDownRight, ArrowUpRight, Building2, Check, Gem, Landmark, type LucideIcon } from "lucide-react";
@@ -221,7 +222,7 @@ function CollectionCard({
         CARD,
         "flex w-full flex-col gap-4 text-left",
         active
-          ? "border-synthetic-yellow bg-synthetic-yellow/[0.06]"
+          ? "border-synthetic-yellow bg-surface-2"
           : "border-border hover:border-border-strong hover:bg-surface-2",
         "disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:border-border disabled:hover:bg-surface",
         FOCUS,
@@ -233,12 +234,7 @@ function CollectionCard({
       <span className="flex items-start justify-between gap-3">
         <span
           aria-hidden
-          className={cx(
-            "grid size-9 shrink-0 place-items-center ring-1 transition-colors",
-            active
-              ? "bg-synthetic-yellow text-black ring-synthetic-yellow"
-              : "bg-synthetic-yellow/10 text-synthetic-yellow ring-synthetic-yellow/25",
-          )}
+          className={cx("grid shrink-0 place-items-center", active ? "text-ink" : "text-muted")}
         >
           <Icon className="size-4" />
         </span>
@@ -286,7 +282,7 @@ function CollectionCard({
 export function DiscoverHighlightsSkeleton() {
   const card = <div className="h-36 border border-border bg-surface" />;
   return (
-    <div className="grid gap-6 motion-safe:animate-pulse xl:grid-cols-5 xl:gap-4" aria-hidden>
+    <div ref={placeholderRef} className="grid gap-6 skeleton xl:grid-cols-5 xl:gap-4" aria-hidden>
       <div className="xl:col-span-2">
         <div className="mb-3 h-3 w-32 bg-surface-2" />
         <div className="grid grid-cols-2 gap-3 sm:gap-4">

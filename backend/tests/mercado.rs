@@ -343,6 +343,8 @@ async fn compra_y_venta_por_la_api(pool: PgPool) {
             "held_cash": "0.00000000",
             "invested_assets": "1249.93248000",
             "unrealized_pnl_percentage": "0.00",
+            "unrealized_pnl_mxn": "0.00248000",
+            "cost_basis_mxn": "1249.93000000",
             "usd_cash": "0.00000000",
             "usd_cash_mxn": "0.00000000",
             "usd_mxn_rate": "18.4500",

@@ -45,6 +45,7 @@ trap cleanup EXIT
 "${base[@]}" "${tls[@]}" config -q
 "${base[@]}" "${audit[@]}" config -q
 "${base[@]}" "${tls[@]}" "${audit[@]}" config -q
+"${base[@]}" -f docker-compose.shared-limits.yml config -q
 ok "compose resolves alone and with each profile"
 
 scripts/generate-secrets.sh --env-file "$env_file" --dir "$work/secrets" >/dev/null

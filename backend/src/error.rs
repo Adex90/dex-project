@@ -219,6 +219,9 @@ fn es_invariante(codigo: &str) -> bool {
             | "SPEI_SIN_REGISTRO"
             | "SPEI_DESCUADRE"
             | "SPEI_TRANSICION"
+            // Un abono del operador sin la aprobación de otro (0041): el
+            // backend solo abona una captura al aprobarla.
+            | "DEPOSITO_SIN_APROBACION"
             | "RETORNO_SIN_CONTRATO"
             | "MERCADO_SIN_ORDEN"
             | "ORDEN_SIN_MOVIMIENTO"
@@ -335,7 +338,7 @@ fn traducir_error_bd(codigo_sql: &str, mensaje: &str, restriccion: &str) -> Opti
             return Some(AppError::Integridad(format!("SC_{codigo}: {detalle}")));
         }
         match codigo {
-            "AML_NO_AUTORIZADO" => return Some(AppError::Prohibido),
+            "AML_NO_AUTORIZADO" | "DEPOSITO_NO_AUTORIZADO" => return Some(AppError::Prohibido),
             // La designación de beneficiarios exige la ventana de su sesión (0022).
             "STEP_UP_REQUERIDO" => return Some(AppError::StepUpRequerido),
             // El papel de quien actúa por la empresa no alcanza (0037).

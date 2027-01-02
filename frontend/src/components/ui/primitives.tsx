@@ -1,4 +1,5 @@
-import type { ButtonHTMLAttributes, HTMLAttributes, InputHTMLAttributes, ReactNode, Ref } from "react";
+import { Skeleton } from "@/components/ui/skeleton";
+import { cloneElement, isValidElement, type ButtonHTMLAttributes, type HTMLAttributes, type InputHTMLAttributes, type ReactNode, type Ref } from "react";
 import { AlertTriangle, CheckCircle2, Info, Loader2, XCircle } from "lucide-react";
 
 export function cx(...classes: (string | false | null | undefined)[]): string {
@@ -9,41 +10,32 @@ export function cx(...classes: (string | false | null | undefined)[]): string {
 // Card
 // ---------------------------------------------------------------------------
 
+/**
+ * A section of a page: one step of paper over the ground, no border and no
+ * shadow. What it holds is divided by hairlines and space, never by boxes
+ * inside the box.
+ */
 export function Card({ className, children, ...rest }: HTMLAttributes<HTMLElement>) {
   return (
-    <section className={cx("rounded-xl border border-border bg-surface shadow-sm", className)} {...rest}>
+    <section className={cx("min-w-0 bg-surface", className)} {...rest}>
       {children}
     </section>
   );
 }
 
 export function CardHeader({
-  icon,
-  eyebrow,
   title,
   action,
   className,
 }: {
-  icon?: ReactNode;
-  eyebrow?: string;
   title: ReactNode;
   action?: ReactNode;
   className?: string;
 }) {
   return (
-    <header className={cx("flex items-start justify-between gap-4 border-b border-border px-5 py-4", className)}>
-      <div className="flex min-w-0 items-start gap-3">
-        {icon ? (
-          <div className="mt-0.5 flex size-9 shrink-0 items-center justify-center rounded-lg bg-surface-2 text-accent">
-            {icon}
-          </div>
-        ) : null}
-        <div className="min-w-0">
-          {eyebrow ? (
-            <p className="text-[11px] font-semibold tracking-[0.12em] text-muted uppercase">{eyebrow}</p>
-          ) : null}
-          <h2 className="text-base leading-snug font-semibold text-ink sm:truncate">{title}</h2>
-        </div>
+    <header className={cx("flex items-start justify-between gap-4 border-b border-rule px-5 py-4", className)}>
+      <div className="min-w-0">
+        <h2 className="text-base leading-snug font-semibold text-ink sm:truncate">{title}</h2>
       </div>
       {action ? <div className="shrink-0">{action}</div> : null}
     </header>
@@ -57,10 +49,11 @@ export function CardHeader({
 type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
 
 const BUTTON_VARIANTS: Record<ButtonVariant, string> = {
-  primary: "bg-accent text-accent-ink hover:brightness-110 shadow-sm",
-  secondary: "border border-border-strong bg-surface text-ink hover:bg-surface-2",
+  primary: "bg-action text-action-ink hover:bg-action-hover",
+  secondary: "border border-control bg-surface text-ink hover:bg-surface-2",
   ghost: "text-ink-2 hover:bg-surface-2 hover:text-ink",
-  danger: "bg-danger text-white hover:brightness-110",
+  // The solid pair, never white on `danger`: on graphite that is 2.27:1.
+  danger: "bg-danger-solid text-danger-solid-ink hover:opacity-90",
 };
 
 export function Button({
@@ -81,7 +74,7 @@ export function Button({
   return (
     <button
       className={cx(
-        "inline-flex items-center justify-center gap-2 rounded-lg font-medium transition",
+        "inline-flex items-center justify-center gap-2 font-medium transition",
         "focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg focus-visible:outline-none",
         "disabled:cursor-not-allowed disabled:opacity-50",
         BUTTON_VARIANTS[variant],
@@ -105,12 +98,12 @@ export function Button({
 export type Tone = "verified" | "accent" | "info" | "warning" | "danger" | "neutral";
 
 const TONES: Record<Tone, string> = {
-  verified: "bg-verified-soft text-verified border-verified/25",
-  accent: "bg-accent-soft text-accent border-accent/25",
-  info: "bg-info-soft text-info border-info/25",
-  warning: "bg-warning-soft text-warning border-warning/25",
-  danger: "bg-danger-soft text-danger border-danger/25",
-  neutral: "bg-surface-2 text-ink-2 border-border",
+  verified: "bg-verified-soft text-verified border-rule",
+  accent: "bg-surface-2 text-ink border-control",
+  info: "bg-info-soft text-info border-rule",
+  warning: "bg-warning-soft text-warning border-rule",
+  danger: "bg-danger-soft text-danger border-rule",
+  neutral: "bg-surface-2 text-ink-2 border-rule",
 };
 
 export function Badge({
@@ -127,7 +120,7 @@ export function Badge({
   return (
     <span
       className={cx(
-        "inline-flex items-center gap-1 rounded-sm border px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap",
+        "inline-flex items-center gap-1 border px-2 py-0.5 text-[11px] font-semibold whitespace-nowrap",
         TONES[tone],
         className,
       )}
@@ -148,6 +141,16 @@ export function fieldDescribedBy(htmlFor: string, error?: string | null, hint?: 
   return hint ? `${htmlFor}-hint` : undefined;
 }
 
+/**
+ * The field's control, naming its error or hint for a screen reader: added when
+ * the caller did not say so itself. Only a lone element takes it.
+ */
+function describedControl(control: ReactNode, id: string, hasError: boolean, hasHint: boolean): ReactNode {
+  const describedBy = hasError ? `${id}-error` : hasHint ? `${id}-hint` : null;
+  if (!describedBy || !isValidElement<Record<string, unknown>>(control) || control.props["aria-describedby"]) return control;
+  return cloneElement(control, { "aria-describedby": describedBy, ...(hasError ? { "aria-invalid": true } : null) });
+}
+
 export function Field({
   label,
   htmlFor,
@@ -166,7 +169,7 @@ export function Field({
       <label htmlFor={htmlFor} className="block text-xs font-medium text-ink-2">
         {label}
       </label>
-      {children}
+      {describedControl(children, htmlFor, Boolean(error), Boolean(hint))}
       {error ? (
         <p id={`${htmlFor}-error`} className="text-xs text-danger">
           {error}
@@ -188,9 +191,9 @@ export function Input({
   return (
     <input
       className={cx(
-        "h-10 w-full rounded-lg border bg-surface px-3 text-sm text-ink placeholder:text-muted/70 transition",
-        "focus:border-accent focus:ring-2 focus:ring-accent/25 focus:outline-none",
-        invalid ? "border-danger" : "border-border-strong",
+        "h-10 w-full border bg-surface px-3 text-sm text-ink placeholder:text-muted transition",
+        "focus:border-action focus:ring-1 focus:ring-action focus:outline-none",
+        invalid ? "border-danger" : "border-control",
         className,
       )}
       aria-invalid={invalid || undefined}
@@ -211,10 +214,10 @@ const ALERT_ICONS = {
 };
 
 const ALERT_TONES = {
-  error: "border-danger/30 bg-danger-soft text-danger",
-  success: "border-verified/30 bg-verified-soft text-verified",
-  info: "border-info/30 bg-info-soft text-info",
-  warning: "border-warning/30 bg-warning-soft text-warning",
+  error: "border-danger bg-danger-soft text-danger",
+  success: "border-verified bg-verified-soft text-verified",
+  info: "border-info bg-info-soft text-info",
+  warning: "border-warning bg-warning-soft text-warning",
 };
 
 export function Alert({
@@ -222,19 +225,22 @@ export function Alert({
   title,
   children,
   className,
+  band = false,
 }: {
   tone: keyof typeof ALERT_ICONS;
   title?: string;
   children?: ReactNode;
   className?: string;
+  /** A compliance notice: a solid band across its column, words only. */
+  band?: boolean;
 }) {
   const Icon = ALERT_ICONS[tone];
   return (
     <div
       role={tone === "error" ? "alert" : "status"}
-      className={cx("flex gap-2.5 rounded-lg border px-3 py-2.5 text-sm", ALERT_TONES[tone], className)}
+      className={cx("flex gap-2.5 px-3 py-2.5 text-sm", band ? "border-y" : "border", ALERT_TONES[tone], className)}
     >
-      <Icon className="mt-0.5 size-4 shrink-0" aria-hidden />
+      {band ? null : <Icon className="mt-0.5 size-4 shrink-0" aria-hidden />}
       <div className="min-w-0 space-y-0.5">
         {title ? <p className="font-semibold">{title}</p> : null}
         {/* No opacity: the warning tone on its soft background needs full strength for 4.5:1. */}
@@ -244,8 +250,17 @@ export function Alert({
   );
 }
 
-export function Skeleton({ className }: { className?: string }) {
-  return <div className={cx("animate-pulse rounded-md bg-surface-2", className)} aria-hidden />;
+/* A client component of its own: loading screens render on the server, and it takes a ref. */
+export { Skeleton };
+
+/** The part of a page that is loading: `aria-busy`, with what is awaited said once. */
+export function LoadingRegion({ label, className, children }: { label: string; className?: string; children: ReactNode }) {
+  return (
+    <div role="status" aria-busy="true" className={className}>
+      <span className="sr-only">{label}</span>
+      {children}
+    </div>
+  );
 }
 
 export function Stat({ label, value, hint }: { label: string; value: ReactNode; hint?: ReactNode }) {

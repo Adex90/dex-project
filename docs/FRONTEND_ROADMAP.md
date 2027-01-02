@@ -9,14 +9,11 @@ what the module waits on. They do not change its scope.
 
 ## Before Phase 1: open decisions
 
-- **Brand color.** "Sovereign Gold" shipped with Synthetic Capital Yellow
-  `#EAB308`, the `--color-synthetic-yellow` token in
-  `frontend/src/app/globals.css`. This roadmap's brief names `#F59E0B`.
-  - Switching is one token, plus two color assertions in
-    `frontend/e2e/smoke.mjs`.
-  - `#F59E0B` sits close to the orange warning token (`#FB923C`); warnings
-    would need a new hue so they are not mistaken for brand.
-  - Confirm the value before Phase 1 adds more yellow.
+- **Brand color.** Decided: there is none. The primary action is the theme's
+  ink, and gold (`--gold-data`) is only for figures of physical gold. The
+  tokens and both themes ("hueso" for clients, "grafito" for `/admin/*`) are in
+  `frontend/src/app/globals.css`; `--color-synthetic-yellow` stays there as an
+  alias of the action color until the last screen moves.
 - **Contracts before screens.** The backend has no instruments, quotes, orders,
   FX, options or order book yet. Each Phase 1 module starts with:
   - a typed, reviewed API contract in `frontend/src/types/<domain>.ts`, with
@@ -45,10 +42,12 @@ what the module waits on. They do not change its scope.
 
 ## Definition of done (every module)
 
-- **Sovereign Gold:**
+- **Theme:**
   - only the theme tokens, never raw colors;
-  - the yellow for primary actions, active states and brand accents;
-  - green and red only for gains, losses and states.
+  - ink for primary actions and active states, gold only for physical gold;
+  - green and red only for gains, losses and states;
+  - loading states are still, and movement uses the `--dur-*` and `--ease-*`
+    tokens on `transform` and `opacity` only.
 - **Layout:** works at 390 px with the bottom tab bar and from `lg` with the
   sidebar terminal layout.
 - **Accessibility:** WCAG 2.2 AA contrast, full keyboard use, and named
@@ -98,7 +97,8 @@ what the module waits on. They do not change its scope.
   - Wired to `POST /api/v1/market/order`. The receipt is validated before it
     is shown, and the page never writes the vault store: the order's commit
     raises the vault's `seq` and the WebSocket brings the new cash and
-    position. Refusals (400, 409, 422, 503) show their reason in English.
+    position. Refusals (400, 409, 422, 503) show their reason in English
+    (since December 2026, in Spanish: README, "Interface language").
   - Smoke e2e: a buy whose answer is lost is retried with the same key and
     fills once; "Max" sells the whole position on a phone.
   - Left: swipe-to-trade. Confirm Order is the keyboard-accessible path a

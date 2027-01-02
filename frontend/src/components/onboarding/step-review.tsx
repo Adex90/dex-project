@@ -6,7 +6,7 @@ import { FileSignature, Loader2, Pencil, ShieldCheck } from "lucide-react";
 import { PublishedAgreements } from "@/components/legal/published-agreements";
 import { Alert, Button, cx } from "@/components/ui/primitives";
 import type { Declaraciones, DocumentoContrato, VistaExpediente } from "@/lib/api/types";
-import { COMPLIANCE_EMAIL } from "@/lib/config";
+import { ComplianceContact } from "@/components/compliance-contact";
 
 import { AGREEMENTS } from "./agreements";
 import {
@@ -163,12 +163,7 @@ export function StepReview({
                     ))}
                     {a.id === "AVISO_PRIVACIDAD" ? (
                       <li>
-                        {tx("verify.full_privacy_notice_and_arco_requests", { mark: <a
-                          href={`mailto:${COMPLIANCE_EMAIL}`}
-                          className="text-synthetic-yellow underline underline-offset-2"
-                        >
-                          {COMPLIANCE_EMAIL}
-                        </a> })}
+                        {tx("verify.full_privacy_notice_and_arco_requests", { mark: <ComplianceContact className="text-ink underline underline-offset-2" /> })}
                       </li>
                     ) : null}
                   </ul>
@@ -240,7 +235,7 @@ export function StepReview({
 
       {submitting ? (
         <div
-          className="flex items-start gap-3 border border-synthetic-yellow/40 px-4 py-3 text-sm text-ink"
+          className="flex items-start gap-3 border border-control px-4 py-3 text-sm text-ink"
           role="status"
         >
           <Loader2 className="mt-0.5 size-4 shrink-0 animate-spin text-synthetic-yellow" aria-hidden />
@@ -288,7 +283,7 @@ function Summary({
 }) {
   return (
     <section className="border border-border" data-testid="review-section">
-      <div className="flex items-center justify-between gap-3 border-b border-border bg-surface-2 px-4 py-2.5">
+      <div className="flex items-center justify-between gap-3 border-b border-rule px-4 py-2.5">
         <h3 className="text-[11px] font-semibold tracking-[0.2em] text-ink-2 uppercase">{title}</h3>
         <button
           type="button"

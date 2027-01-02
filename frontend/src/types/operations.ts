@@ -17,6 +17,11 @@
  *   with its transfer and the staff trail (`CasoAclaracion`).
  * - `POST /api/v1/operaciones/spei/aclaraciones/{id}`: a status change
  *   (`CambioAclaracionInput`).
+ * - `GET /api/v1/operaciones/depositos`: the SPEI payments entered by hand, the
+ *   ones waiting for another operator first (`PagoCapturado[]`; migration 0041).
+ * - `POST /api/v1/operaciones/depositos`: enters one (`CapturaInput`).
+ * - `POST /api/v1/operaciones/depositos/{id}`: approves, rejects or cancels it
+ *   (`DecisionCapturaInput`).
  */
 
 import type {
@@ -191,4 +196,60 @@ export interface CasoAclaracion extends AclaracionEnCola {
 export interface CambioAclaracionInput {
   estado: Exclude<EstadoAclaracion, "ABIERTA">;
   nota?: string;
+}
+
+// -----------------------------------------------------------------------------
+// SPEI payments entered by hand (0041)
+// -----------------------------------------------------------------------------
+
+export type EstadoCaptura = "PENDIENTE" | "APROBADA" | "RECHAZADA" | "CANCELADA";
+
+/** A SPEI payment an operator entered: another one approves it, and only then does the balance change. */
+export interface PagoCapturado {
+  id: Uuid;
+  /** The sending bank's SPEI participant code (5 digits). */
+  institucion_emisora: string;
+  clave_rastreo: string;
+  /** SPEI operation day (YYYY-MM-DD). */
+  fecha_operacion: string;
+  receptor_clabe: string;
+  cuenta_id: Uuid;
+  monto: Decimal;
+  concepto: string | null;
+  /** The earlier, similar payment it was declared different from, and why. */
+  distinto_de_tx: Uuid | null;
+  motivo_distinto: string | null;
+  solicitada_por: Uuid;
+  solicitada_en: IsoDateTime;
+  estado: EstadoCaptura;
+  decidida_por: Uuid | null;
+  decidida_en: IsoDateTime | null;
+  motivo_rechazo: string | null;
+  spei_inbound_id: Uuid | null;
+  cliente_nombre: string;
+  solicitada_por_email: string;
+  decidida_por_email: string | null;
+  /** Entered by the operator reading it: they can cancel it, not approve it. */
+  propia: boolean;
+  /** The provider reported the same payment meanwhile: it can no longer be approved. */
+  ya_registrado: boolean;
+}
+
+export interface CapturaInput {
+  clabe: string;
+  monto: Decimal;
+  banco_emisor: string;
+  fecha_operacion: string;
+  clave_rastreo: string;
+  concepto: string | null;
+  distinto_de?: Uuid;
+  motivo?: string;
+}
+
+export type DecisionCapturaInput = { decision: "APROBAR" | "CANCELAR" } | { decision: "RECHAZAR"; motivo: string };
+
+/** `solicitud` is null when the payment was already registered. */
+export interface ResultadoCaptura {
+  solicitud: Pick<PagoCapturado, "id" | "estado"> | null;
+  idempotente: boolean;
 }

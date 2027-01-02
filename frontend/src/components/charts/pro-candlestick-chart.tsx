@@ -352,7 +352,7 @@ export function ProCandlestickChart({
                     x2={price.width}
                     y1={pixel(lastY)}
                     y2={pixel(lastY)}
-                    className="stroke-synthetic-yellow/50"
+                    className="stroke-control"
                     strokeWidth={1}
                     strokeDasharray="1 3"
                     shapeRendering="crispEdges"
@@ -364,7 +364,7 @@ export function ProCandlestickChart({
                   x2={price.width}
                   y1={price.height - BOTTOM}
                   y2={price.height - BOTTOM}
-                  className="stroke-synthetic-yellow/50"
+                  className="stroke-control"
                   strokeDasharray="6 6"
                   strokeWidth={2}
                 />
@@ -388,21 +388,16 @@ export function ProCandlestickChart({
               />
             ) : null}
 
-            {/* Line mode marks its point: the one in focus holds still, the latest breathes (it is live). */}
+            {/* Line mode marks its point: the one in focus, or the latest. */}
             {chart && mode === "line" ? (
               <span
                 aria-hidden
-                className="pointer-events-none absolute flex size-3 -translate-x-1/2 -translate-y-1/2"
+                className="pointer-events-none absolute size-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-action ring-2 ring-surface"
                 style={{
                   left: focusPoint ? chart.x(focusPoint.at) : chart.x(chart.last.at),
                   top: focusPoint ? chart.y(Number(focusPoint.value)) : lastY,
                 }}
-              >
-                {focusPoint ? null : (
-                  <span className="absolute inline-flex size-full rounded-full bg-synthetic-yellow opacity-50 motion-safe:animate-ping motion-safe:[animation-duration:2.4s]" />
-                )}
-                <span className="relative inline-flex size-3 rounded-full bg-synthetic-yellow ring-2 ring-surface" />
-              </span>
+              />
             ) : null}
           </div>
 

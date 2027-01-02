@@ -3,7 +3,7 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { ArrowRight, Building2 } from "lucide-react";
+import { ArrowRight } from "lucide-react";
 
 import { api } from "@/lib/api/endpoints";
 import type { PapelPropio } from "@/lib/api/types";
@@ -46,17 +46,14 @@ export function TreasuryInvitations({ token }: { token: string }) {
     <section
       aria-label={t("treasury.treasury_invitations")}
       data-testid="treasury-invitations-notice"
-      className="flex flex-col gap-3 border border-synthetic-yellow/40 bg-synthetic-yellow/5 p-4 sm:flex-row sm:items-center"
+      className="flex flex-col gap-3 border-y border-action py-4 sm:flex-row sm:items-center"
     >
-      <span className="flex size-9 shrink-0 items-center justify-center bg-synthetic-yellow/15 text-synthetic-yellow">
-        <Building2 className="size-4" aria-hidden />
-      </span>
       <p className="min-w-0 flex-1 text-sm text-ink">
         {text} <span className="text-ink-2">{t("treasury.review_it_to_accept_or_decline")}</span>
       </p>
       <Link
         href={TREASURY_PATH}
-        className="inline-flex h-9 shrink-0 items-center justify-center gap-2 self-start rounded-lg bg-accent px-4 text-sm font-medium text-accent-ink shadow-sm transition hover:brightness-110 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg focus-visible:outline-none sm:self-auto"
+        className="inline-flex h-9 shrink-0 items-center justify-center gap-2 self-start bg-accent px-4 text-sm font-medium text-accent-ink shadow-sm transition hover:brightness-110 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg focus-visible:outline-none sm:self-auto"
       >
         {t("treasury.review")}
         <ArrowRight className="size-4" aria-hidden />

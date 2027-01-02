@@ -1036,6 +1036,11 @@ async fn entrante_a_congelado_se_retiene(pool: PgPool) {
         )
         .await;
     assert_eq!(s, StatusCode::CREATED, "{r}");
+    segundo_operador(&pool).await;
+    let segundo = api.token("segundo@synthetic.mx", "segundo-de-pruebas-123").await;
+    let ruta = format!("/api/v1/operaciones/depositos/{}", r["solicitud"]["id"].as_str().unwrap());
+    let (s, r) = api.post(&ruta, &segundo, json!({ "decision": "APROBAR" })).await;
+    assert_eq!((s, &r["spei"]["estado"]), (StatusCode::OK, &json!("ABONADO")), "{r}");
     let tok_beto = token_cliente(&api, "Beto").await;
     let (s, r) = api
         .post(

@@ -20,6 +20,7 @@
  */
 
 import { fromUnits, toUnits } from "./decimal.ts";
+import { formatGrams } from "./gold.ts";
 import type { DecimalString, Holding, VaultBalance } from "../types/vault.ts";
 import { t } from "./i18n/index.ts";
 
@@ -45,14 +46,18 @@ export interface Allocation {
   total: DecimalString;
   /** Cash first, then the investments largest first, Other last. */
   parts: AllocationPart[];
-  /** Cash's share in basis points; the rest (10,000 minus it, with any parts) is invested. */
+  /** Cash's share in basis points. */
   cashBasisPoints: number;
+  /** Allocated gold's: its own figure, never counted as invested. */
+  goldBasisPoints: number;
+  /** What `invested_assets` holds: the market positions and the fixed-term contracts. */
+  investedBasisPoints: number;
 }
 
 /**
- * Cash and four investments (or three and Other). The bar colors them gold
- * and a four-step zinc scale: a fifth step would sit too close to its
- * neighbour on the charcoal surface to tell apart.
+ * Cash and four investments (or three and Other). The bar colors them in ink
+ * and four lighter steps of it: a fifth step would sit too close to its
+ * neighbour to tell apart.
  */
 export const MAX_PARTS = 5;
 
@@ -129,7 +134,7 @@ export function allocation(balance: VaultBalance, holdings: readonly Holding[], 
             key: "gold",
             kind: "gold" as const,
             label: t("dashboard.allocation.gold"),
-            detail: t("dashboard.allocation.gold_detail"),
+            detail: t("dashboard.allocation.gold_detail", { grams: formatGrams(balance.gold_mg) }),
             units: gold,
             tickers: [],
           },
@@ -146,8 +151,14 @@ export function allocation(balance: VaultBalance, holdings: readonly Holding[], 
   return {
     total: fromUnits(total),
     parts,
-    cashBasisPoints: parts.find((part) => part.kind === "cash")?.basisPoints ?? 0,
+    cashBasisPoints: shareOf(parts, "cash"),
+    goldBasisPoints: shareOf(parts, "gold"),
+    investedBasisPoints: shareOf(parts, "holding", "fixed_term", "other"),
   };
+}
+
+function shareOf(parts: readonly AllocationPart[], ...kinds: AllocationKind[]): number {
+  return parts.reduce((sum, part) => (kinds.includes(part.kind) ? sum + part.basisPoints : sum), 0);
 }
 
 /**

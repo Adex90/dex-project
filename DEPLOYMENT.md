@@ -240,6 +240,11 @@ docker build --build-arg REVISION="$REV" \
   -t <registry>/synthetic-capital-frontend:"$REV" frontend/
 ```
 
+Set `NEXT_PUBLIC_COMPLIANCE_EMAIL` in production: clients are sent to it for locks,
+rejections, personal-data (ARCO) requests and closing an account. Optional:
+`--build-arg NEXT_PUBLIC_SITE_URL=https://bank.example.mx`, for absolute addresses in the
+sitemap and link previews (Compose sets it from `PUBLIC_HOST`).
+
 Behind a TLS-intercepting proxy, add `--secret id=extra_ca,src=<ca.pem>`. The CA is used
 only while dependencies download and never reaches a layer. Behind a pull-through
 registry mirror, configure `registry-mirrors` in `/etc/docker/daemon.json`. The digests
@@ -250,7 +255,7 @@ guarantee the same bytes.
 - **CI result** (`ci.yml`) covers:
   - **Code checks:** lint, typecheck and unit tests (frontend); rustfmt, clippy
     `-D warnings` and every test (backend).
-  - **Database and browser tests:** the thirty-two SQL invariant suites, and the
+  - **Database and browser tests:** the thirty-three SQL invariant suites, and the
     Playwright e2e runs (smoke and AML).
   - **Images:** hadolint, then the build. Each build includes a dependency audit
     stage that fails it on a known vulnerability: `cargo audit` (RustSec), and
@@ -671,7 +676,9 @@ cp deploy/compose.env.example deploy/compose.env   # PUBLIC_HOST, CLABE_PREFIJO,
   `CLABE_PREFIJO`, the custody accounts) make compose fail fast when the file is
   missing.
 - **Production values:**
-  - `MODO_DEMO=false` (the default);
+  - `MODO_DEMO=false` (the default). The backend then starts only with every provider
+    configured: `STP_*` (§10.9), `SPEI_VERIFICACION_*`, `CORREO_*` (§10.10) and
+    `ORACULO_*` (§10.13). Missing ones stop it at startup, all named in the log;
   - `PUBLIC_HOST`: one host name;
   - `DB_OWNER` and `POSTGRES_DB`: fixed once the volume is initialised.
 - **Upload buffer.** nginx receives each request body whole before passing it on, KYC
@@ -798,9 +805,11 @@ $C logs migrate | tail -3                  # "migraciones y arranque completos"
 
 ### 5.9 Backups and restore
 
-**Backup** (as the schema owner, never the superuser):
+**Backup** (as the schema owner, never the superuser). The manifest goes first: it is what
+the drill below compares with.
 
 ```bash
+sudo scripts/db-client.sh -- -q -At -f - < scripts/dr-manifest.sql > manifest.txt
 sudo scripts/db-client.sh --tool pg_dumpall -- --globals-only --no-role-passwords > globals.sql
 sudo scripts/db-client.sh --tool pg_dump -- -Fc > synthetic_capital.dump
 ```
@@ -828,7 +837,17 @@ $C up -d --wait                     # migrate re-sets the sc_app password; then 
   secrets (the owner and superuser passwords are set at init).
 - **Check the result:** row counts match, and `SELECT * FROM aml.verificar_bitacora()`
   reports `valido = t`.
-- **Restore drill:** run it quarterly on a scratch host, and record the duration.
+- **Restore drill:** run it quarterly, and record the duration it prints.
+  ```bash
+  sudo scripts/dr-drill.sh --globals globals.sql --dump synthetic_capital.dump --manifest manifest.txt
+  ```
+  It restores into a clean PostgreSQL 16 with pgaudit, in a throwaway container with no
+  network, and fails unless every fact of the manifest is there, the `SC-POR-v1`,
+  `SC-POR-v1:oro` and `SC-POR-v1:lingotes` hashes recomputed from the rows equal the
+  published ones, the reserve equals the liabilities, row-level security isolates the
+  clients and pgaudit records DDL. The files hold client data: run it only on a host
+  allowed to hold them. On AWS, restore a point in time to a scratch instance, dump that
+  one and run the same command. CI runs it on every change.
 
 ### 5.10 Logs and monitoring
 
@@ -1060,7 +1079,7 @@ It closes risks 31 and 56 (§12). What it changes:
 single host, the DBA tunnel on AWS, §4.1):
 
 1. **The rates.** Every year that an active contract's term reaches needs its row in
-   `kyc.parametros_fiscales` (2025 and 2026 are loaded). A contract that reaches a
+   `kyc.parametros_fiscales` (2025, 2026 and 2027 are loaded). A contract that reaches a
    year without one is not settled until the rate is loaded (§10.8). This lists the
    missing years (since December 2026 a 28-day contract already reaches 2027); load
    each with a migration first:
@@ -1188,8 +1207,7 @@ participant, never a client's:
   Without it, every verification fails after `SPEI_VERIFICACION_ESPERA_HORAS`.
 - **When linking turns on.** `linking_available` needs the operating account **and**
   a gateway that sends money: STP (§10.9), or the simulated one with `MODO_DEMO`.
-  - Outside `MODO_DEMO` without `STP_*` there is no gateway: linking answers 503, and
-    so do withdrawals (`SPEI_NO_DISPONIBLE`).
+  - Outside `MODO_DEMO` the server does not start without `STP_*`.
   - The database also refuses the simulated gateway's verifications outside
     `MODO_DEMO` (`SC_VERIFICACION_CLABE_SIMULADA`).
 
@@ -1529,8 +1547,8 @@ code, and closes part of risks 67 and 68 (§12). What it changes:
 - **The agreements stay empty in production** until legal's texts are published
   (§10.14). Outside `MODO_DEMO` the backend seeds none, and `/dashboard/agreements`
   says no text is published yet.
-- **The price oracle can come later** (§10.13). Without `ORACULO_*`, outside
-  `MODO_DEMO`, gold and the dollar do not quote (503), as before.
+- **The price oracle** (§10.13): outside `MODO_DEMO` the server no longer starts
+  without `ORACULO_*`.
 - **Single host:** run `scripts/generate-secrets.sh` again before `up`. It creates
   the new `price_oracle_api_key` empty, and compose refuses to start without the file.
 
@@ -1584,6 +1602,32 @@ code, and closes part of risks 67 and 68 (§12). What it changes:
   what each client accepted.
 
 ---
+
+### 6.6 Migration `0041`: a second operator for manual deposits
+
+It closes risk 74 (§12). An incoming SPEI that an operator enters by hand waits in
+`ifpe.solicitudes_deposito` and changes no balance. Another operator approves it in the
+operations console ("Pagos capturados"), and only then is it credited.
+
+- **The database enforces it.** At `COMMIT`, an `ABONADO` row of origin `OPERADOR` in
+  `ifpe.spei_inbound` must belong to a request approved in that same transaction, by an
+  operator who did not ask for it, for the same payment, account and amount
+  (`SC_DEPOSITO_SIN_APROBACION`).
+- **Unchanged:** what the provider reports, the simulated deposits of `MODO_DEMO`, and the
+  return of an order of ours (`clave_rastreo_devolucion`), which the provider confirms at
+  that moment and never exceeds the order.
+- **Nothing is rewritten:** one empty table, functions and triggers. Deposits registered
+  before it keep their single operator.
+- **Its number.** `0038` to `0040` are still in review. This one does not depend on them:
+  it can be applied before or after.
+
+**Before the release:** have at least two operators in service (§10.3). With one, manual
+deposits wait until there is another.
+
+**Apply** as in §6, step 4: migrate, then the backend, then the frontend. An old backend on
+a migrated database keeps working, but a deposit it enters by hand answers 422
+`DEPOSITO_SIN_APROBACION` and credits nothing: enter them once the new backend is in
+service. A new backend needs the migration.
 
 ## 7. DNS and TLS
 
@@ -1668,10 +1712,12 @@ link).
       region SCPs, AWS Backup with vault lock, log archive.
 - [ ] Terraform state bucket hardened. `terraform plan` shows no drift.
 - [ ] Two to three availability zones pinned. Multi-AZ RDS. Deletion protection on.
-- [ ] Alarms wired to the on-call rota: ALB 5xx and target health, RDS CPU, storage and
-      connections, proxy borrow timeouts, WAF blocks, ECS task failures.
-- [ ] Restore drill done (RDS point-in-time restore to a scratch instance; single host:
-      §5.9). Duration recorded.
+- [ ] Alarms wired to the on-call rota: every `alarm_emails` subscription confirmed, or
+      the on-call tool subscribed to `alarm_topic_arn` (`terraform/alarms.tf`, §10.5),
+      and one test alarm received (`aws cloudwatch set-alarm-state`). Not in Terraform:
+      proxy borrow timeouts, WAF blocks, ECS task failures.
+- [ ] Restore drill done (`scripts/dr-drill.sh`, §5.9; on AWS, on a point-in-time restore
+      to a scratch instance). Duration recorded.
 
 **Security**
 - [ ] Every CI gate green on the release commit (§3). No unexpired exception without an
@@ -1684,8 +1730,8 @@ link).
       the nginx `allowlist/`; both refuse every webhook until they are listed). A test
       delivery from each provider is accepted.
 - [ ] Every secret generated fresh for production. Nothing reused from staging.
-- [ ] External penetration test of the deployed environment, with findings closed or
-      accepted.
+- [ ] External penetration test of the deployed environment (scope and claims:
+      `docs/PENTEST_GUIDE.md`), with findings closed or accepted.
 - [ ] **Launch blockers in §12 resolved or formally accepted.** Before the market
       trades for real, the custody attestations (item 25); before allocated gold is
       offered, the trust (item 62). Items 1 (email), 23 (the agreements), 57 (STP)
@@ -1761,6 +1807,8 @@ link).
       representative and for four-eyes on payments (items 67 and 68); companies
       verified before `0037` have declared their beneficial owners, and payments
       operators granted before it hold limits again (§6.5).
+- [ ] At least two operators in service (§10.3): one enters a deposit by hand, another
+      approves it (§6.6).
 - [ ] Legal reviewed the platform's name and wording against LIC art. 105: a
       custody vault and treasury, never a bank, and no other reserved term (item 70).
 - [ ] Provider contracts signed. Webhook keys exchanged through the agreed channel.
@@ -1899,6 +1947,24 @@ already enrolled are not affected.
   "Rotate secret immediately"). ECS Exec stays disabled.
 
 ### 10.5 Incidents worth a runbook
+
+Step by step, in Spanish: [`docs/RUNBOOK_INCIDENTES.md`](docs/RUNBOOK_INCIDENTES.md). This
+table is the quick reference.
+
+On AWS, `terraform/alarms.tf` sends these to one SNS topic. The log ones count phrases of
+the backend's messages; `backend/tests/alarmas.rs` fails if a phrase leaves the code.
+
+| Alarm | Fires on | Start with |
+|---|---|---|
+| `alb-5xx`, `backend-5xx`, `backend-unhealthy` | 10 or more 5xx in 5 minutes (`alarm_5xx_per_5_minutes`), or a task failing `/salud` | the first row of the next table |
+| `db-cpu`, `db-storage`, `db-connections` | over 80 % for 15 minutes; under 10 GiB free; more connections than the backend can open | Performance Insights; `db_max_allocated_storage`; who else is connected (`pg_stat_activity`) |
+| `reserve-mismatch` | any `SC_RESERVA_*`, `SC_LINGOTES_RESPALDO_100`, `SC_CORTE_*`, or the reserve not equal to the liabilities | an integrity incident: the row on those codes, next table |
+| `price-oracle-stale` | no fresh price for gold or the dollar | §10.13 |
+| `spei-webhook-refused` | 5 bad signatures in 5 minutes | the row on refused webhooks, next table |
+| `spei-held` | an authentic notification not applied | the SPEI queues of the operations console (§10.9) |
+| `email-not-sent` | 3 failures in 15 minutes. There is no email queue: a message that fails is not retried later | §10.10 |
+| `mfa-failures`, `account-lockouts` | 20 wrong codes, or 5 locked accounts, in 5 minutes | `kyc.eventos_autenticacion` by address; the WAF's sampled requests |
+| `attention` | any `ALERTA:` line | the text of the line |
 
 | Symptom | First checks |
 |---|---|
@@ -2117,7 +2183,7 @@ following to operations.
     ledger history; watch the latency of `GET /api/v1/wealth/documentos`
     for the oldest, busiest accounts (§12).
 - **Migration `0021`** (the Tax Center) adds `kyc.parametros_fiscales`
-  with the 2025 and 2026 rates, `kyc.formularios_w8ben` with its triggers
+  with the 2025 and 2026 rates (`0042` adds 2027's), `kyc.formularios_w8ben` with its triggers
   and row-level security, three immutable SQL functions for Part I (the
   legal name with the ICU collation `und-x-icu`, which PostgreSQL builds
   with ICU provide: the official images and RDS do), one more event in the
@@ -2521,7 +2587,7 @@ Since migration `0033` the SOFOM withholds ISR from mutuum interest when it pays
 (§6.1). Two duties come with it, and the client's certificate.
 
 - **Next year's withholding rate.** The LIF of each year sets the annual rate on
-  capital (LISR art. 54): 0.50 % for 2025, 0.90 % for 2026. The rate is never
+  capital (LISR art. 54): 0.50 % for 2025, 0.90 % for 2026, 0.68 % for 2027 (`0042`). The rate is never
   assumed.
   - **Without it, nothing is paid.** A contract whose term reaches a year without
     its row in `kyc.parametros_fiscales` is not settled: the client who collects it
@@ -2544,10 +2610,9 @@ Since migration `0033` the SOFOM withholds ISR from mutuum interest when it pays
          10.0000, 30.0000, 'Tratado México–EUA, art. 10(2); IRC §871(a) y §1441');
     ```
   - **The smoke test follows it.** Its ISR contract (`frontend/e2e/smoke.mjs`,
-    Tax Center) expects 0.90 % on every day of its term: it nets 20.51, and the
-    second pass's vault figures include them. Once a year with another rate is
-    loaded, that check fails when the term falls in that year; update the 20.51
-    and the second pass's cash with the new net in the same change.
+    Tax Center) is matured by hand, so its days fall in one year or two, and its
+    net depends on that: the second pass's cash is worked out from it. The test
+    pins each published rate; add a new year's to `PUBLISHED_ISR` with its row.
   - **Until then,** the projections (`GET /api/v1/sofom/posicion`, the receipt of a
     new contract) use the latest published rate for that year and mark it
     (`tasa_publicada: false`; the receipt says so); the figure is fixed when the
@@ -3011,6 +3076,16 @@ Accept: application/json
   `GET /quotes` with `Authorization: Bearer`, derives XAU/MXN from XAU/USD and
   USD/MXN with exact decimals, and answers 503 for a stale, future, out-of-order or
   jumping reading (the database's 10 % rule, over its 300 s).
+  - **Two sources.** `CrossChecked` publishes the first provider's price only when
+    another one confirms it: each pair within the tolerance given, and fresh. It
+    answers 503 if any provider that answers disagrees, or if none confirms.
+  - **Health.** `GET /healthz`, without a key, says the process answers. `GET /readyz`,
+    with it, says whether it can quote right now. `price-relay health` is the
+    container's probe.
+  - **Limits.** `PRICE_RELAY_MAX_PER_MINUTE` (240) requests with the key, then 429; 32
+    connections at once, 10 s each.
+  - **Image.** `services/price-relay/Dockerfile`: distroless, uid 65532, writes
+    nothing, dependency audit in the build. Without a provider it does not start.
   - **It has no market data provider yet.** The integration with the contracted one
     implements its `PriceUpstream` trait; without it the binary does not start.
   - `PRICE_RELAY_API_KEY_FILE` (the same key as `ORACULO_PRECIOS_API_KEY_FILE`),
@@ -3152,7 +3227,7 @@ to the specific provisions.
 | 17 | **Closed for scripts:** neither edge replaces the app's Content-Security-Policy. Pages carry the frontend's: scripts run only with the response's nonce; **styles keep `'unsafe-inline'`** (Next.js's own pages need it). The API carries `default-src 'none'`. The session is in an HttpOnly, `SameSite=Strict` cookie (`__Host-sc_sesion_<id>`) | an injected style could restyle a page, not run code. **The cookie needs the app and the API on the same site:** one host, or `app.` and `api.` under one registrable domain; two `*.vercel.app` hosts are different sites and sign-in fails | React escapes all output; no raw-HTML sinks; `frame-ancestors 'none'`; the cookie authenticates nothing without `X-Sesion-Id`. An ALB listener applied before this keeps its old policy until it is removed by hand (`terraform/README.md`, Edge). Release the backend and frontend with or before the edge: an older frontend that sends no policy would get nginx's, which loads nothing | drop `'unsafe-inline'` styles when Next.js allows it (frontend) |
 | 18 | **Narrowed:** for every image it builds, CI writes an SPDX SBOM (the backend's crates come from `Cargo.lock`) and SLSA provenance, kept as a 30-day artifact; on pushes to `main` it also signs them without a key (`ci.yml`, job `attest`). **The images that run are not those:** release images are still built and pushed by hand (§3), with no SBOM or signature, and nothing verifies one at deploy time | registry tampering is not detected at deploy time | digest pinning end to end; ECR tags are immutable | build, push and sign the release images in CI, and verify the signature before deploy (infrastructure) |
 | 19 | The `dba-tunnel` policy restricts DBAs, not account administrators: a principal allowed `ssm:StartSession` on every instance could open a shell on the bastion | a shell inside the VPC with a path to the database port, still without the owner password | the instance role holds only `AmazonSSMManagedInstanceCore`, and the bastion holds no secret | an SCP that denies shell sessions on instances tagged `Component = dba-access` (account baseline) |
-| 20 | **Narrowed:** the per-IP limiter sits behind a trait (`AlmacenLimites`) and trusts `X-Forwarded-For` only from the proxy's networks (`HTTP_PROXY_REDES`), but it still counts in each process | with N tasks behind the ALB, an address can make up to N times the quota | the WAF's rate-based rules are global per IP; nginx counts once on a single host; the account lockout is in the database | a shared store (Redis or ElastiCache) behind the trait, if exact global limits are needed (backend, platform) |
+| 20 | **Narrowed:** the per-IP limiter sits behind a trait (`AlmacenLimites`) and trusts `X-Forwarded-For` only from the proxy's networks (`HTTP_PROXY_REDES`), and `HTTP_LIMITE_REDIS_URL` makes every task count in one Redis or Valkey (`EnRedis`; on AWS, `enable_shared_rate_limiter`). It is off by default: each process counts by itself | while it is off, or its store is down, N tasks behind the ALB let an address make up to N times the quota | the WAF's rate-based rules are global per IP; nginx counts once on a single host; the account lockout is in the database | decide whether exact global limits are worth the store, and turn it on (platform) |
 | 21 | RLS keys on a transaction-local setting that the backend writes | SQL injection inside a client transaction could rewrite `sc.cliente_actual` | every query is parameterized (sqlx binds); `sc_cliente` only reads; the policies stop wrong-id and missing-`WHERE` bugs; tests prove that the setting never reaches the next request on the same connection, not even after an error or a cancelled request (`tests/aislamiento.rs`) | none planned: per-client database roles do not scale |
 | 22 | **Closed for Rust:** `cargo audit` runs with no exceptions since sqlx 0.9 (RUSTSEC-2023-0071 and RUSTSEC-2026-0459 are gone from the lockfiles). Six moderate npm findings remain in lint tooling (minimatch, GHSA-g3hv-75wg-m249) | none: they are in dev-only tooling, below the gate's threshold | dev tooling never reaches an image; a vulnerable Rust crate, compiled or not, fails the backend image build | take the eslint update when `eslint-config-next` supports it; the `picomatch` exception (GHSA-fc5q-39xc-vjpf) was removed on 2026-11-23, when npm stopped reporting it |
 | 23 | **Closed in code by the versioned agreements (migration `0037`, §10.14).** The onboarding agreements were shown as summaries: the full legal texts were not served, and the client got no signed copy | none left in code. Until legal's texts are published, outside `MODO_DEMO` no agreement is listed, and none can be accepted | each version's full text is immutable, with the SHA-256 the database computes; the client reads it in full (the browser checks it against its digest) and accepts it behind step-up, with the IP, the browser and the session recorded; the signed copy is a deterministic PDF sealed with the SHA-256 of its record; demonstration texts are refused outside `MODO_DEMO`; the KYC submission still records the onboarding acceptance (version, time, IP and browser) | legal delivers the full text of each agreement and of the privacy notice, and the schema owner publishes them before launch (§9, §10.14) (legal, operations) |
@@ -3200,12 +3275,13 @@ to the specific provisions.
 | 65 | The gold's tax lots give the nominal result only: the weighted-average cost and the gain or loss of each disposition, with no inflation adjustment (INPC), no withholding and no CFDI | a client's annual return may need figures the platform does not compute; if the law requires the institution to withhold on, or report, an individual's disposition, it is not done | triggers write the lots from the ledger, and they add up to each gold account at COMMIT; the Tax Center, the CSV and the Constancia show the nominal figures and say they are not a tax determination | tax counsel's opinion on the gold's treatment (the real gain with the INPC, and any withholding, report or CFDI the institution owes), then compute it (tax, backend) |
 | 66 | The custody fee (40 bp a year, Actual/365 on each day's closing balance, charged monthly in gold) is a commercial parameter; a vault that cannot be debited waits, and what the balance no longer covers is waived | a frozen vault's months are charged when it is released; waived fees are revenue lost | the database computes each month from the ledger and accepts no other amount; every month is recorded, even at zero, with the rate, the fee, what was charged and what was waived; a new rate is a new version from the first day of a month | the business approves the rate and its disclosure in the contract; a report of waived fees for the treasury (business, backend) |
 | 67 | **Partly closed by acting for a company (migration `0037`).** A person with a role acts for the company from their own sign-in, with the role's permissions and a payments operator's limits, but a payment needs no second person | one person can still move money up to their limits alone; the company's own sign-in keeps every right; while acting, opening a SPEI clarification or marking notifications as read is refused (403) | the route layer admits only the routes used for a company, per role, and only for an active role in a company that can operate; read-only roles run read-only transactions; the database checks the role on every ledger movement and administrative write, counts the limits per operation and per Mexico City day, and records each write with its person and role in `kyc.operaciones_empresa`; the company's sign-in has its own two-step verification, passkeys and step-up | four-eyes for payments above a threshold the company sets, a way to restrict the company's own sign-in once its roles are in place, and clarifications opened while acting, with the person recorded (backend, frontend, compliance) |
-| 68 | **Partly closed by the beneficial owners and the console's Corporate KYC tab (migration `0037`).** The record has no documents (the deed, the power of attorney and each owner's identity document are typed references, not uploads), and a verified record cannot change, so a new legal representative or new company data has no route | the desk checks the documents outside the platform; a change of representative needs a process the platform lacks | the record is validated (a 12-character RFC with its check digit, dates, deed numbers); the beneficial owners are captured with their CURP, ownership, control mechanism and identity document, append-only, at most 100 % declared, with at least one to verify and to stay verified; the desk works in the console, where a verdict needs the representative's acceptance and verified KYC and a beneficial owner, keeps its operator, and never comes from the company's own operator; the rejection reason passes `ifpe.nota_neutral`; companies verified before `0037` declare their owners afterwards (§6.5) | document uploads in the record, and a route to change the representative or the data with a new review (compliance, backend, frontend) |
+| 68 | **Partly closed by the beneficial owners and the console's Corporate KYC tab (migration `0037`).** The record has no documents (the deed, the power of attorney and each owner's identity document are typed references, not uploads), and a verified record cannot change, so a new legal representative or new company data has no route | the desk checks the documents outside the platform; a change of representative needs a process the platform lacks | the record is validated (a 12-character RFC with its check digit, dates, deed numbers); the beneficial owners are captured with their CURP, ownership, control mechanism and identity document, append-only, at most 100 % declared, with at least one to verify and to stay verified; the desk works in the console, where a verdict needs the representative's acceptance and verified KYC and a beneficial owner, keeps its operator, and never comes from the company's own operator; the rejection reason passes `ifpe.nota_neutral`; companies verified before `0037` declare their owners afterwards (§6.5) | document uploads in the record (prepared and off: the private bucket, `enable_kyb_documents`, and the validations in `backend/src/almacen.rs`; missing: the S3 adapter, malware scanning, a migration for the reference and the retention period, risk 26), and a route to change the representative or the data with a new review (compliance, backend, frontend) |
 | 69 | The AML engine screens gold as pesos: a purchase is the `COMPRA_ORO` channel, a transfer between clients `ORO_ENVIADO` and `ORO_RECIBIDO` (entity `ORO`), valued at the mid | the rules for precious metals under the LFPIORPI, and any threshold or notice they set, are not applied | gold enters the structuring bands, the rapid pass-through (R11), the circular flows (R25) and the batch monitor like pesos; both sides of a transfer are evaluated and covered at COMMIT; a frozen client cannot debit gold | compliance's analysis of the LFPIORPI and the IFPE provisions for gold, then their rules and thresholds in the engine (compliance, backend) |
 | 70 | The rebrand removed "bank" from the client-facing texts, the metadata and the PDFs, but LIC art. 105 also reserves other terms (such as *crédito*, *ahorro* or *fiduciario*), and their equivalents in any language, to authorized institutions, with exceptions | a name or text that uses a reserved term without authorization could breach the law | the platform calls itself a custody vault and treasury (*Bóveda de Custodia Patrimonial y Tesorería*); the smoke test checks the landing and its metadata, and a PDF test each page, for that descriptor and no bank wording; references to the client's own bank stay | legal review of the name, the domain, the texts and the PDFs against the article and its exceptions before launch (legal, frontend) |
-| 71 | The price relay is in the repository (`services/price-relay/`, §10.13), but no market data provider is chosen or contracted | until it runs, gold and the dollar do not quote outside `MODO_DEMO`; a relay that passes a wrong price that stays coherent and within 10 % of the last one would be applied | the database refuses stale, future, out-of-order, incoherent and jumping observations; `operable` halts either price at once; every observation is kept with its source label | choose and contract the provider, add a second source to compare against, deploy the relay and monitor it (operations, treasury, backend) |
+| 71 | The price relay is in the repository (`services/price-relay/`, §10.13), but no market data provider is chosen or contracted | until it runs, gold and the dollar do not quote outside `MODO_DEMO`; a relay that passes a wrong price that stays coherent and within 10 % of the last one would be applied | the database refuses stale, future, out-of-order, incoherent and jumping observations; `operable` halts either price at once; every observation is kept with its source label | choose and contract the provider and a second one to compare against (the relay already compares them: `CrossChecked`), deploy the relay and monitor it (operations, treasury, backend) |
 | 72 | Accepting the agreements in force is recorded, but operating does not require it: a client who has not accepted a new version keeps operating | a client could operate under a version they did not accept | the KYC submission still records the onboarding acceptance; each new acceptance is immutable, with its digest, session, IP and browser; the Agreements page shows each version to accept | legal decides which agreements gate which operations, and the backend enforces it (legal, backend) |
 | 73 | No post-quantum key exchange on the connections that use `ring`: the backend's outbound HTTPS (STP, email, the price relay) and its database connections, and the price relay's TLS. `ring` is intentionally retained for now; `rustls` marks `crypto::ring::default_provider` deprecated for this reason, and the warning is silenced only on the statements that choose it (`backend/src/https.rs`, `backend/src/spei/stp.rs`, `backend/tests/https.rs`, `services/price-relay/src/server.rs`) | traffic recorded today could be decrypted later by an attacker with a capable quantum computer | TLS with classical key exchange; inbound, the single host's nginx offers the hybrid `X25519MLKEM768`, and on AWS `alb_ssl_policy` can select a `-PQ-` policy (the default does not) | move to a `rustls` provider with hybrid key exchange (for example `aws-lc-rs`), first checking the build, the distroless image and each provider's compatibility, then remove the `allow(deprecated)` attributes (backend, infrastructure) |
+| 74 | **Closed in code by the second operator (migration `0041`, §6.6).** One operator alone could register a manual deposit (`POST /operaciones/depositos`), and its pesos could be spent at once | none left in code: two operators who agree can still register a payment that never arrived | whoever enters a deposit can only cancel it; another operator approves it, and only then is it credited, in the same transaction. The database refuses anything else at `COMMIT`, an operator's own account included; an approved deposit keeps both operators, and the daily reconciliation against the custodian is unchanged | at least two operators in service in every shift that enters deposits (operations) |
 
 ### 12.1 Path B: what stays open to reactivate the `depositum` Warehouse
 
@@ -3308,6 +3384,11 @@ These belong to a separate product in a separate repository. They are not residu
   brokerage and mutuum agreements are neither offered nor accepted. The investor profile is part of them: its route and
   page exist only with them. `docker-compose.yml` passes both, `false` unless the
   env file says otherwise; the frontend's half needs the image rebuilt.
+  **Warning: do not turn these flags on in a demo or in production yet.** Of these
+  modules' screens, only the currency card and converter are in Spanish. Invest,
+  discover, asset, orders, calendar, investor profile, the fixed-term and card
+  sections, price alerts and savings plans are still in English and must be
+  translated first.
 
 ## Appendix B. Version pins outside Dependabot
 

@@ -1,11 +1,17 @@
 export const BENEFICIARIES = {
+  "beneficiaries.loading": { en: "Loading your beneficiaries…", es: "Cargando tus beneficiarios…" },
   "beneficiaries.your_beneficiaries_could_not_be_read": { en: "Your beneficiaries could not be read. Please try again.", es: "No se pudieron leer tus beneficiarios. Inténtalo de nuevo." },
   "beneficiaries.your_beneficiaries_were_saved_but_the": { en: "Your beneficiaries were saved, but the answer could not be read. Showing what is on record.", es: "Tus beneficiarios se guardaron, pero no se pudo leer la respuesta. Se muestra lo que está registrado." },
   "beneficiaries.beneficiary": { en: "Beneficiary {value}: {first}", es: "Beneficiario {value}: {first}" },
   "beneficiaries.legal_beneficiaries": { en: "Legal beneficiaries", es: "Beneficiarios legales" },
   "beneficiaries.who_receives_your_account": { en: "Who receives your account", es: "Quién recibe tu cuenta" },
-  "beneficiaries.name_up_to_people_to_receive": { en: "Name up to {MAX_BENEFICIARIES} people to receive your funds and investments, in the shares you choose. The shares must add up to exactly 100%. Every save is kept as a signed version, chained to the one before.", es: "Designa hasta {MAX_BENEFICIARIES} personas para recibir tus fondos e inversiones, en las proporciones que elijas. Las proporciones deben sumar exactamente 100%. Cada cambio se guarda como una versión firmada, encadenada a la anterior." },
+  "beneficiaries.name_up_to_people_to_receive": {
+    en: "Name up to {MAX_BENEFICIARIES} people to receive your funds and investments, in the shares you choose. The shares must add up to exactly 100%. Every save is kept as a signed version, chained to the one before.",
+    es: "Designa hasta {MAX_BENEFICIARIES} personas para recibir tus fondos e inversiones, en las proporciones que elijas. Las proporciones deben sumar exactamente 100%. Cada cambio se guarda como una versión firmada, encadenada a la anterior.",
+    routeA: { en: "Name up to {MAX_BENEFICIARIES} people to receive your funds and gold, in the shares you choose. The shares must add up to exactly 100%. Every save is kept as a signed version, chained to the one before.", es: "Designa hasta {MAX_BENEFICIARIES} personas para recibir tus fondos y tu oro, en las proporciones que elijas. Las proporciones deben sumar exactamente 100%. Cada cambio se guarda como una versión firmada, encadenada a la anterior." },
+  },
   "beneficiaries.could_not_load_your_beneficiaries": { en: "Could not load your beneficiaries", es: "No se pudieron cargar tus beneficiarios" },
+  "beneficiaries.designation_receipt": { en: "Beneficiary designation, version {savedVersion}", es: "Designación de beneficiarios, versión {savedVersion}" },
   "beneficiaries.retry": { en: "Retry", es: "Reintentar" },
   "beneficiaries.verify_your_identity_to_name_beneficiaries": { en: "Verify your identity to name beneficiaries", es: "Verifica tu identidad para designar beneficiarios" },
   "beneficiaries.beneficiaries_can_be_designated_once_your": { en: "Beneficiaries can be designated once your identity is verified. {link}", es: "Puedes designar beneficiarios cuando tu identidad esté verificada. {link}" },

@@ -246,7 +246,7 @@ pub async fn asegurar_usuario_interno(pool: &PgPool, email: &str, pw: &str, rol:
         .execute(&mut *tx)
         .await?;
     tx.commit().await?;
-    tracing::info!(%email, ?rol, "usuario interno creado");
+    tracing::info!(cliente_id = %id, ?rol, "usuario interno creado");
     Ok(())
 }
 

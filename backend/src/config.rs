@@ -309,6 +309,27 @@ pub struct CuentaVerificacion {
     pub rfc: Option<String>,
 }
 
+/// Los proveedores sin los que el servidor no arranca con `MODO_DEMO=false`.
+/// El error los nombra todos, para corregirlos de una vez.
+fn exigir_proveedores(stp: bool, verificacion: bool, correo: bool, oraculo: bool) -> anyhow::Result<()> {
+    let faltan: Vec<&str> = [
+        (stp, "STP_* (envío y liquidación SPEI)"),
+        (verificacion, "SPEI_VERIFICACION_* (cuenta operativa del centavo de vinculación)"),
+        (correo, "CORREO_* (correo para restablecer la contraseña)"),
+        (oraculo, "ORACULO_* (precio del oro y tipo de cambio)"),
+    ]
+    .into_iter()
+    .filter_map(|(hay, nombre)| (!hay).then_some(nombre))
+    .collect();
+    if faltan.is_empty() {
+        return Ok(());
+    }
+    bail!(
+        "MODO_DEMO=false exige credenciales reales y faltan: {}. Configúrelas, o use MODO_DEMO=true en una demostración",
+        faltan.join("; ")
+    )
+}
+
 /// La cuenta operativa de MODO_DEMO: STP (646), plaza 180. Fuera del rango
 /// de los clientes por omisión (`CLABE_PREFIJO` 999180).
 pub const CLABE_VERIFICACION_DEMO: &str = "646180110400000007";
@@ -603,6 +624,38 @@ pub struct LimitesHttp {
     pub proxy_redes: Vec<RedIp>,
     /// Peticiones por IP de cliente ([`crate::routes::limites`]).
     pub por_ip: LimitesPorIp,
+    /// `HTTP_LIMITE_REDIS_URL`: dónde las cuentan juntas todas las tareas. Sin
+    /// él, cada proceso cuenta en su memoria.
+    pub por_ip_redis: Option<UrlRedis>,
+}
+
+/// La dirección de un Redis. Puede llevar contraseña: nunca se imprime.
+#[derive(Clone)]
+pub struct UrlRedis(String);
+
+impl std::fmt::Debug for UrlRedis {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("UrlRedis(<oculta>)")
+    }
+}
+
+impl UrlRedis {
+    /// `rediss://` (con TLS), o `redis://` para una red propia sin salida.
+    pub fn nueva(url: &str) -> anyhow::Result<Self> {
+        let url = url.trim();
+        let servidor = url.strip_prefix("rediss://").or_else(|| url.strip_prefix("redis://"));
+        if !servidor.is_some_and(|s| !s.is_empty() && s.bytes().all(|b| b.is_ascii_graphic()))
+            || url.contains('#')
+            || redis::Client::open(url).is_err()
+        {
+            bail!("HTTP_LIMITE_REDIS_URL debe ser rediss://[usuario:contraseña@]servidor[:puerto]");
+        }
+        Ok(Self(url.to_owned()))
+    }
+
+    pub fn expuesta(&self) -> &str {
+        &self.0
+    }
 }
 
 impl Default for LimitesHttp {
@@ -616,6 +669,7 @@ impl Default for LimitesHttp {
             proxy_confiable: false,
             proxy_redes: redes_internas(),
             por_ip: LimitesPorIp::default(),
+            por_ip_redis: None,
         }
     }
 }
@@ -985,41 +1039,16 @@ impl Config {
             // `migrar` no envía correos.
             Uso::Migracion => None,
         };
-        if uso == Uso::Servidor && correo.is_none() && !modo_demo {
-            tracing::warn!(
-                "sin CORREO_*: pedir un enlace para restablecer la contraseña responde 503 CORREO_NO_DISPONIBLE \
-                 hasta configurar el proveedor de correo"
-            );
-        }
         let oraculo = match uso {
             Uso::Servidor => config_oraculo(var, modo_demo)?,
             // `migrar` no cotiza.
             Uso::Migracion => None,
         };
-        if uso == Uso::Servidor && oraculo.is_none() && !modo_demo {
-            tracing::warn!(
-                "sin ORACULO_*: el oro y el tipo de cambio son simulados y no cotizan fuera de MODO_DEMO (503 \
-                 ORO_NO_DISPONIBLE y FX_NO_DISPONIBLE) hasta configurar el relevo de precios"
-            );
-        }
         let stp = match uso {
             Uso::Servidor => config_stp(var, modo_demo, &clabe_prefijo, verificacion.as_ref())?,
             // `migrar` no habla con STP.
             Uso::Migracion => None,
         };
-        if uso == Uso::Servidor && !modo_demo {
-            match (&stp, &verificacion) {
-                (None, _) => tracing::warn!(
-                    "sin STP_*: no hay participante liquidador; retirar, transferir y vincular cuentas responden 503 \
-                     hasta configurarlo"
-                ),
-                (Some(_), None) => tracing::warn!(
-                    "STP_* sin SPEI_VERIFICACION_*: vincular cuentas responde 503 hasta configurar la cuenta operativa \
-                     del centavo"
-                ),
-                (Some(_), Some(_)) => {}
-            }
-        }
         let database_url = match (var("DATABASE_URL")?, uso) {
             (Some(url), _) => url,
             (None, Uso::Migracion) => {
@@ -1027,7 +1056,7 @@ impl Config {
             }
             (None, Uso::Servidor) => bail!("DATABASE_URL es obligatoria"),
         };
-        Ok(Self {
+        let config = Self {
             database_url,
             database_url_propietario,
             max_conexiones: var_o("DB_MAX_CONEXIONES", 20)?,
@@ -1155,6 +1184,7 @@ impl Config {
                         api: cuota("API", d.por_ip.api)?,
                         webhook: cuota("WEBHOOK", d.por_ip.webhook)?,
                     },
+                    por_ip_redis: var("HTTP_LIMITE_REDIS_URL")?.map(|u| UrlRedis::nueva(&u)).transpose()?,
                 }
             },
             kyc: {
@@ -1192,7 +1222,18 @@ impl Config {
             },
             correo,
             oraculo,
-        })
+        };
+        // Lo último, con todo lo demás ya en orden: fuera de MODO_DEMO el servidor no
+        // arranca a medias. Sin un proveedor, lo que depende de él respondería 503.
+        if uso == Uso::Servidor && !modo_demo {
+            exigir_proveedores(
+                config.spei.stp.is_some(),
+                config.spei.verificacion.is_some(),
+                config.correo.is_some(),
+                config.oraculo.is_some(),
+            )?;
+        }
+        Ok(config)
     }
 
     /// Cada cuántos segundos corren las liquidaciones de mutuos; 0 (sin tarea)
@@ -1286,8 +1327,9 @@ mod pruebas {
     use std::{collections::HashMap, path::PathBuf};
 
     use super::{
-        config_correo, config_oraculo, config_stp, cuenta_verificacion, secretos_webhook_spei, validar_secreto_jwt,
-        valor, ConfigWebauthn, CuentaVerificacion, Cuota, LoginAplicacion, CLABE_VERIFICACION_DEMO, MAX_ARCHIVO,
+        config_correo, config_oraculo, config_stp, cuenta_verificacion, exigir_proveedores, secretos_webhook_spei,
+        validar_secreto_jwt, valor, ConfigWebauthn, CuentaVerificacion, Cuota, LoginAplicacion,
+        CLABE_VERIFICACION_DEMO, MAX_ARCHIVO,
     };
 
     #[test]
@@ -1368,6 +1410,18 @@ mod pruebas {
     }
 
     /// Entorno simulado: las pruebas no tocan las variables del proceso.
+    #[test]
+    fn sin_modo_demo_el_servidor_exige_todos_los_proveedores() {
+        assert!(exigir_proveedores(true, true, true, true).is_ok());
+        let error = exigir_proveedores(false, false, false, false).unwrap_err().to_string();
+        for nombre in ["STP_*", "SPEI_VERIFICACION_*", "CORREO_*", "ORACULO_*", "MODO_DEMO=true"] {
+            assert!(error.contains(nombre), "{error}");
+        }
+        // Solo nombra lo que falta.
+        let error = exigir_proveedores(true, true, false, true).unwrap_err().to_string();
+        assert!(error.contains("CORREO_*") && !error.contains("STP_*") && !error.contains("ORACULO_*"), "{error}");
+    }
+
     fn entorno(pares: &[(&str, &str)]) -> impl Fn(&str) -> Option<String> {
         let mapa: HashMap<String, String> = pares.iter().map(|(k, v)| (k.to_string(), v.to_string())).collect();
         move |nombre| mapa.get(nombre).cloned()

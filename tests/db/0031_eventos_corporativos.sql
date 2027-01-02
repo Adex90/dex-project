@@ -109,8 +109,13 @@ SELECT pg_temp.exigir('los cinco activos: dos reportes de Tesla, dos certificaci
          = ARRAY['AGT1/REPORTE_TRIMESTRAL/2', 'AUG1/REPORTE_TRIMESTRAL/2', 'CETES28/VENCIMIENTO/8',
                  'SCT28/VENCIMIENTO/3', 'STSLA/REPORTE_TRIMESTRAL/2']
     FROM (SELECT ticker, tipo, count(*) AS n FROM mercado.eventos_corporativos GROUP BY ticker, tipo) c));
-SELECT pg_temp.exigir('todos por venir, en los próximos seis meses y medio', (
-  SELECT bool_and(fecha > current_date AND fecha <= current_date + 200) FROM mercado.eventos_corporativos));
+-- Lo más lejano que siembra la 0031: el reporte de Tesla del segundo cierre de
+-- trimestre por venir, a más tardar 28 días después de él (unos 210 días al
+-- empezar un trimestre).
+SELECT pg_temp.exigir('todos por venir, a más tardar en el reporte del segundo cierre de trimestre', (
+  SELECT bool_and(fecha > current_date
+                  AND fecha <= (date_trunc('quarter', current_date) + interval '6 months')::date - 1 + 28)
+    FROM mercado.eventos_corporativos));
 SELECT pg_temp.exigir('ningún dividendo ni cupón inventado: Tesla no paga dividendos y los T-bills son de descuento', (
   SELECT count(*) = 0 FROM mercado.eventos_corporativos WHERE tipo IN ('DIVIDENDO', 'CORTE_CUPON')));
 SELECT pg_temp.exigir('Tesla reporta en miércoles, a 22 días o más del cierre del trimestre que reporta', (

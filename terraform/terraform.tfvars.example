@@ -33,6 +33,17 @@ backend_egress_cidrs = [
 # enable_email_provider = true
 # enable_price_oracle   = true
 
+# One per-IP rate limit for all the backend tasks, in Valkey (shared_limits.tf).
+# enable_shared_rate_limiter = true
+
+# Every alarm goes here (alarms.tf): each address confirms its subscription.
+# alarm_emails = ["guardia@example.mx"]
+
+# The API on a name of its own, on the same site as the app: domain_name = "app.example.mx".
+# Build the frontend with NEXT_PUBLIC_API_URL=https://api.example.mx. The ACM certificate
+# covers both names; without Route 53, point both at alb_dns_name.
+# api_domain_name = "api.example.mx"
+
 # Provider webhook source addresses (WAF allowlists). Empty = every webhook is refused.
 spei_webhook_allowed_cidrs = ["203.0.113.0/24"]
 kyc_webhook_allowed_cidrs  = ["198.51.100.0/24"]

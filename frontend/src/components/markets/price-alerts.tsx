@@ -138,7 +138,7 @@ export function PriceAlertsCard({ ticker, price, token, className }: PriceAlerts
         <div className="flex min-w-0 items-center gap-3">
           <span
             aria-hidden
-            className="grid size-9 shrink-0 place-items-center border border-synthetic-yellow/40 bg-synthetic-yellow/10 text-synthetic-yellow"
+            className="grid size-9 shrink-0 place-items-center border border-control bg-surface-2 text-synthetic-yellow"
           >
             <BellRing className="size-4" />
           </span>
@@ -183,7 +183,7 @@ export function PriceAlertsCard({ ticker, price, token, className }: PriceAlerts
               aria-describedby={hintId}
               aria-invalid={atPrice || undefined}
               readOnly={busy}
-              className="w-0 min-w-0 flex-1 bg-transparent p-0 font-mono text-2xl font-semibold tracking-tight text-ink tabular-nums caret-synthetic-yellow outline-none placeholder:text-muted/50"
+              className="w-0 min-w-0 flex-1 bg-transparent p-0 font-mono text-2xl font-semibold tracking-tight text-ink tabular-nums caret-synthetic-yellow outline-none placeholder:text-muted"
               data-testid="price-alert-target"
             />
             <span className="text-xs font-semibold tracking-[0.16em] text-muted">MXN</span>
@@ -228,7 +228,7 @@ export function PriceAlertsCard({ ticker, price, token, className }: PriceAlerts
 
       {notice !== null && notice.alert.ticker === ticker ? (
         <div
-          className="flex items-start gap-2.5 border-t border-danger/40 bg-danger-soft px-5 py-3 text-sm text-danger"
+          className="flex items-start gap-2.5 border-t border-danger bg-danger-soft px-5 py-3 text-sm text-danger"
           data-testid="price-alerts-notice"
         >
           <X className="mt-0.5 size-4 shrink-0" aria-hidden />
@@ -239,7 +239,7 @@ export function PriceAlertsCard({ ticker, price, token, className }: PriceAlerts
             type="button"
             onClick={() => usePriceAlertsStore.getState().dismissNotice()}
             aria-label="Dismiss"
-            className="grid size-6 shrink-0 place-items-center text-danger/80 transition-colors hover:text-danger focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
+            className="grid size-6 shrink-0 place-items-center text-danger transition-colors hover:text-danger focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
           >
             <X className="size-3.5" aria-hidden />
           </button>
@@ -297,7 +297,7 @@ function TargetRow({ alert, onCancel }: { alert: PriceAlert; onCancel: (alert: P
           "grid size-8 shrink-0 place-items-center border",
           reached
             ? "border-synthetic-yellow bg-synthetic-yellow text-black"
-            : "border-synthetic-yellow/40 text-synthetic-yellow",
+            : "border-control text-synthetic-yellow",
         )}
       >
         <Icon className="size-4" />
@@ -306,7 +306,7 @@ function TargetRow({ alert, onCancel }: { alert: PriceAlert; onCancel: (alert: P
         <p className="flex flex-wrap items-center gap-x-2 text-sm font-medium text-ink tabular-nums">
           {phrase}
           {reached ? (
-            <span className="border border-synthetic-yellow/50 bg-synthetic-yellow/10 px-1.5 py-px text-[10px] font-semibold tracking-[0.16em] text-synthetic-yellow uppercase">
+            <span className="border border-control bg-surface-2 px-1.5 py-px text-[10px] font-semibold tracking-[0.16em] text-synthetic-yellow uppercase">
               Reached
             </span>
           ) : null}
@@ -325,7 +325,7 @@ function TargetRow({ alert, onCancel }: { alert: PriceAlert; onCancel: (alert: P
           className={cx(
             "inline-flex h-9 shrink-0 items-center gap-1.5 border border-border px-2.5",
             "text-[11px] font-semibold tracking-[0.16em] text-muted uppercase transition-colors",
-            "hover:border-danger/60 hover:bg-danger-soft hover:text-danger",
+            "hover:border-danger hover:bg-danger-soft hover:text-danger",
             "focus-visible:ring-2 focus-visible:ring-danger focus-visible:ring-offset-2 focus-visible:ring-offset-surface focus-visible:outline-none",
           )}
           data-testid="price-alert-cancel"
