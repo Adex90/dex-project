@@ -1,5 +1,6 @@
 "use client";
 
+import { useState } from "react";
 import { RefreshCw } from "lucide-react";
 
 import { companyHeaderFor } from "@/lib/acting-for";
@@ -29,10 +30,16 @@ export interface UnresolvedOperationProps {
   /** Why the last attempt got no receipt. */
   message: string | null;
   onRetry: () => void;
+  /** The person asks for a different operation, knowing this one may have run. */
+  onStartOver: () => void;
 }
 
 /** In place of a drawer's form while a request of that kind is unsettled. */
-export function UnresolvedOperation({ summary, busy, message, onRetry }: UnresolvedOperationProps) {
+const SECONDARY =
+  "inline-flex min-h-11 w-full items-center justify-center border border-control px-4 py-2 text-sm font-semibold text-ink-2 transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none disabled:cursor-not-allowed disabled:text-muted";
+
+export function UnresolvedOperation({ summary, busy, message, onRetry, onStartOver }: UnresolvedOperationProps) {
+  const [leaving, setLeaving] = useState(false);
   return (
     <div className="space-y-4 px-5 py-5" data-testid="unresolved">
       <div role="status" className="border border-control bg-surface-2 px-3.5 py-3">
@@ -57,6 +64,23 @@ export function UnresolvedOperation({ summary, busy, message, onRetry }: Unresol
         <RefreshCw className={busy ? "size-4 motion-safe:animate-spin" : "size-4"} aria-hidden />
         {busy ? t("ui.unresolved_retrying") : t("ui.unresolved_retry")}
       </button>
+      {leaving ? (
+        <div className="space-y-2 border-t border-border pt-4">
+          <p className="text-xs leading-relaxed text-ink-2" data-testid="unresolved-warning">
+            {t("ui.unresolved_other_warning")}
+          </p>
+          <button type="button" onClick={onStartOver} disabled={busy} className={SECONDARY} data-testid="unresolved-discard">
+            {t("ui.unresolved_other_confirm")}
+          </button>
+          <button type="button" onClick={() => setLeaving(false)} disabled={busy} className={SECONDARY}>
+            {t("ui.unresolved_other_back")}
+          </button>
+        </div>
+      ) : (
+        <button type="button" onClick={() => setLeaving(true)} disabled={busy} className={SECONDARY} data-testid="unresolved-other">
+          {t("ui.unresolved_other")}
+        </button>
+      )}
     </div>
   );
 }

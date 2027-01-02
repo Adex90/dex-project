@@ -322,6 +322,12 @@ function CheckoutDialog({
           busy={phase === "submitting"}
           message={error !== null ? describeError(error) : null}
           onRetry={() => unsettled.pending && void send(unsettled.pending.request, unsettled.pending.summary)}
+          onStartOver={() => {
+            attempt.current = null;
+            unsettled.release();
+            setAmount("");
+            setError(null);
+          }}
         />
       ) : phase === "done" && receipt ? (
         <Receipt

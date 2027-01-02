@@ -345,6 +345,13 @@ function WithdrawalDialog({
           busy={busy}
           message={error !== null ? errorMessage(error) : null}
           onRetry={() => unsettled.pending && void send(unsettled.pending.request)}
+          onStartOver={() => {
+            attempt.current = null;
+            unsettled.release();
+            setAmount("");
+            setStep("account");
+            setError(null);
+          }}
         />
       ) : step === "link" && linked ? (
         // Its own form: never inside the withdrawal's.

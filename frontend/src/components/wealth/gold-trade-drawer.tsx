@@ -173,6 +173,13 @@ function TradeDialog({
             busy={busy}
             message={error !== null ? describeError(error) : null}
             onRetry={() => held.pending && void send(held.pending.request, held.pending.summary)}
+            onStartOver={() => {
+              attempt.current = null;
+              held.release();
+              setAmount("");
+              setError(null);
+              setNotice(null);
+            }}
           />
         ) : (
           <form onSubmit={onSubmit} noValidate className="space-y-4 px-5 py-5">
