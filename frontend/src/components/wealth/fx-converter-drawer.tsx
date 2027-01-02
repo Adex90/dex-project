@@ -7,7 +7,9 @@ import { ArrowDownUp, CheckCircle2, RefreshCw, X } from "lucide-react";
 
 import { useDashboard } from "@/components/layout/dashboard-shell";
 import { cx } from "@/components/ui/primitives";
+import { UnresolvedOperation, useUnresolved } from "@/components/ui/unresolved-operation";
 import { ApiError, describeError } from "@/lib/api/client";
+import { UnreadableAnswer } from "@/lib/unresolved";
 import { api, newIdempotencyKey } from "@/lib/api/endpoints";
 import { formatAmount } from "@/lib/decimal";
 import {
@@ -103,6 +105,7 @@ function FxDialog({
   const [error, setError] = useState<unknown>(null);
   const [notice, setNotice] = useState<string | null>(null);
   const [receipt, setReceipt] = useState<FxReceipt | null>(null);
+  const held = useUnresolved<FxConvertRequest>("fx", "/api/v1/wealth/fx/convert");
 
   // A modal from the first frame; the page behind does not scroll meanwhile.
   useEffect(() => {
@@ -189,13 +192,22 @@ function FxDialog({
     // The same conversion retried keeps its key; another quote, direction or amount is a new one.
     const signature = JSON.stringify(body);
     if (attempt.current?.signature !== signature) attempt.current = { signature, key: newIdempotencyKey() };
+    const summary = `${money(preview.preview.debit.amount, preview.preview.debit.currency)} → ${buys(direction)}`;
+    await send({ ...body, idempotency_key: attempt.current.key }, summary);
+  }
+
+  async function send(request: FxConvertRequest, summary: string) {
     setBusy(true);
     setError(null);
     setNotice(null);
     try {
-      setReceipt(await onConvert({ ...body, idempotency_key: attempt.current.key }));
+      const done = await onConvert(request);
+      held.release();
+      setReceipt(done);
     } catch (cause) {
-      if (cause instanceof ApiError && NEEDS_NEW_QUOTE.has(cause.code)) {
+      if (held.failed(cause, { request, summary })) {
+        setError(cause);
+      } else if (cause instanceof ApiError && NEEDS_NEW_QUOTE.has(cause.code)) {
         setNotice("The rate moved. Review the new amounts and convert again.");
         setRound((n) => n + 1);
       } else {
@@ -251,6 +263,13 @@ function FxDialog({
 
       {receipt ? (
         <Receipt receipt={receipt} doneRef={doneRef} onDone={requestClose} />
+      ) : held.pending ? (
+        <UnresolvedOperation
+          summary={held.pending.summary}
+          busy={busy}
+          message={error !== null ? describeError(error) : null}
+          onRetry={() => held.pending && void send(held.pending.request, held.pending.summary)}
+        />
       ) : (
         <form onSubmit={onSubmit} noValidate className="space-y-4 px-5 py-5">
           <div className="grid grid-cols-[1fr_auto] items-center gap-2">
@@ -609,7 +628,7 @@ export function useFxConverter(): { open: (direction?: FxDirection) => void; dra
       // A 2xx means it converted: never claim a failure that may be false.
       const receipt = parseFxReceipt(body);
       if (!receipt || receipt.quote_id !== request.quote_id || receipt.direction !== request.direction) {
-        throw new Error(UNREADABLE_RECEIPT);
+        throw new UnreadableAnswer(UNREADABLE_RECEIPT);
       }
       // The vault's socket brings the new balance; the ledger and the summary follow.
       void refresh();

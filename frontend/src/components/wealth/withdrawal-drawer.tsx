@@ -27,6 +27,7 @@ import {
   VerificationRow,
   shortWhen,
 } from "@/components/wealth/linked-account-parts";
+import { UnresolvedOperation, useUnresolved } from "@/components/ui/unresolved-operation";
 import { ApiError, describeError } from "@/lib/api/client";
 import { newIdempotencyKey } from "@/lib/api/endpoints";
 import { formatAmount, formatMoney, toUnits } from "@/lib/decimal";
@@ -166,6 +167,7 @@ function WithdrawalDialog({
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [receipt, setReceipt] = useState<Withdrawal | null>(null);
+  const unsettled = useUnresolved<{ body: WithdrawalRequest; account: LinkedAccount }>("withdrawal", "/api/v1/wealth/withdraw");
 
   const accounts = linked?.accounts ?? null;
   // The chosen account, else the first: an account that was unlinked meanwhile is never kept.
@@ -261,12 +263,21 @@ function WithdrawalDialog({
     // The same withdrawal retried keeps its key; another account or amount is a new one.
     const signature = withdrawalSignature(selected.id, amount);
     if (attempt.current?.signature !== signature) attempt.current = { signature, key: newIdempotencyKey() };
+    const body = withdrawalRequest(selected.id, amount, attempt.current.key);
+    await send({ body, account: selected });
+  }
+
+  async function send(request: { body: WithdrawalRequest; account: LinkedAccount }) {
+    const summary = `${formatMoney(request.body.amount)} MXN → ${accountLabel(request.account)}`;
     setBusy(true);
     setError(null);
     try {
-      setReceipt(await onConfirm(withdrawalRequest(selected.id, amount, attempt.current.key), selected));
+      const done = await onConfirm(request.body, request.account);
+      unsettled.release();
+      setReceipt(done);
       setStep("done");
     } catch (cause) {
+      unsettled.failed(cause, { request, summary });
       setError(cause);
     } finally {
       setBusy(false);
@@ -323,11 +334,18 @@ function WithdrawalDialog({
             <X className="size-4" aria-hidden />
           </button>
         </div>
-        {step === "done" ? null : <Progress step={step === "link" ? "account" : step} />}
+        {step === "done" || unsettled.pending ? null : <Progress step={step === "link" ? "account" : step} />}
       </header>
 
       {step === "done" && receipt ? (
         <Receipt withdrawal={receipt} doneRef={doneRef} onDone={requestClose} />
+      ) : unsettled.pending ? (
+        <UnresolvedOperation
+          summary={unsettled.pending.summary}
+          busy={busy}
+          message={error !== null ? errorMessage(error) : null}
+          onRetry={() => unsettled.pending && void send(unsettled.pending.request)}
+        />
       ) : step === "link" && linked ? (
         // Its own form: never inside the withdrawal's.
         <div className="px-5 pt-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]" data-testid="withdraw-step-link">

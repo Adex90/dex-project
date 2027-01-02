@@ -1,5 +1,9 @@
 export const UI = {
   "ui.retry": { en: "Retry", es: "Reintentar" },
+  "ui.unresolved_title": { en: "We do not know whether it went through", es: "No sabemos si se realizó" },
+  "ui.unresolved_body": { en: "No answer came back, or it could not be read. Retry this same operation: if it already happened you will see its receipt, and it will not run again. If it had not, it is sent now; if its quote has expired it is refused and nothing happens.", es: "No llegó la respuesta o no se pudo leer. Reintenta esta misma operación: si ya se hizo, verás su comprobante y no se repetirá. Si no se había hecho, se envía ahora; si su cotización venció, se rechaza y no pasa nada." },
+  "ui.unresolved_retry": { en: "Retry the same operation", es: "Reintentar la misma operación" },
+  "ui.unresolved_retrying": { en: "Retrying…", es: "Reintentando…" },
   "ui.show": { en: "Show", es: "Mostrar" },
   "ui.not_updated_since": { en: "Not updated since {time}", es: "Sin actualizar desde {time}" },
   "ui.stale_actions": { en: "Not updated since {time}: approving and resolving are off until the console reads again. You can keep reading.", es: "Sin actualizar desde {time}: aprobar y resolver quedan deshabilitados hasta que la consola vuelva a leer. Puedes seguir consultando." },

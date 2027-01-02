@@ -5,6 +5,7 @@ import { Check, CircleSlash, Clock, Delete, Loader2, Repeat, X } from "lucide-re
 
 import { SegmentedControl } from "@/components/ui/segmented-control";
 import { cx } from "@/components/ui/primitives";
+import { UnresolvedOperation, useUnresolved } from "@/components/ui/unresolved-operation";
 import { describeError, messageForCode } from "@/lib/api/client";
 import { newIdempotencyKey } from "@/lib/api/endpoints";
 import { formatMoney, toUnits } from "@/lib/decimal";
@@ -157,6 +158,7 @@ function CheckoutDialog({
   const amountRef = useRef<HTMLInputElement>(null);
   const doneRef = useRef<HTMLButtonElement>(null);
   const attempt = useRef<{ signature: string; key: string } | null>(null);
+  const unsettled = useUnresolved<OrderRequest>("order", "/api/v1/market/order");
   const titleId = useId();
   const amountId = useId();
   const amountHintId = useId();
@@ -249,12 +251,20 @@ function CheckoutDialog({
     // The same order retried keeps its key; anything changed is a new order.
     const signature = draftSignature(draft);
     if (attempt.current?.signature !== signature) attempt.current = { signature, key: newIdempotencyKey() };
+    const request = buildOrder(draft, asset.ticker, attempt.current.key);
+    await send(request, `${verb} ${asset.ticker} · ${formatMoney(request.amount)} MXN`);
+  }
+
+  async function send(request: OrderRequest, summary: string) {
     setPhase("submitting");
     setError(null);
     try {
-      setReceipt(await onConfirm(buildOrder(draft, asset.ticker, attempt.current.key)));
+      const done = await onConfirm(request);
+      unsettled.release();
+      setReceipt(done);
       setPhase("done");
     } catch (cause) {
+      unsettled.failed(cause, { request, summary });
       setError(cause);
       setPhase("entry");
     }
@@ -306,7 +316,14 @@ function CheckoutDialog({
         </button>
       </header>
 
-      {phase === "done" && receipt ? (
+      {phase !== "done" && unsettled.pending ? (
+        <UnresolvedOperation
+          summary={unsettled.pending.summary}
+          busy={phase === "submitting"}
+          message={error !== null ? describeError(error) : null}
+          onRetry={() => unsettled.pending && void send(unsettled.pending.request, unsettled.pending.summary)}
+        />
+      ) : phase === "done" && receipt ? (
         <Receipt
           placed={receipt}
           ticker={asset.ticker}
