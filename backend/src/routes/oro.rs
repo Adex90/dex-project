@@ -21,7 +21,7 @@ use crate::{
         self,
         conversion::{self, Direccion, ReciboConversionOro, SolicitudConversionOro},
         transferencias::{self, ReciboTransferenciaOro, TransferenciaOro},
-        VistaCotizacionOro, VistaCuentaOro, VistaMovimientoOro,
+        Sentido, VistaCotizacionOro, VistaCuentaOro, VistaMovimientoOro,
     },
     routes::extraccion::{Json, Query},
     state::AppState,
@@ -92,6 +92,12 @@ async fn convertir(
     Json(s): Json<SolicitudConversionHttp>,
 ) -> AppResult<(StatusCode, Json<ReciboConversionOro>)> {
     u.exigir_cliente()?;
+    // Vender oro no se deshace: verificación reforzada (0022), como al enviarlo.
+    // Una venta en dólares con ese módulo apagado no se pide confirmar: se rechaza abajo.
+    let ofrecida = e.config.modulos_prototipo || !s.direction.con_dolares();
+    if s.direction.sentido() == Sentido::OroAMxn && ofrecida {
+        u.exigir_step_up()?;
+    }
     let solicitud = SolicitudConversionOro {
         cliente_id: u.cliente_id,
         cotizacion_id: s.quote_id,

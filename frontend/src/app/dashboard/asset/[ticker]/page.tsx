@@ -13,6 +13,7 @@ import { MarketNotice, NoticeLink } from "@/components/markets/market-notice";
 import { PriceAlertsCard } from "@/components/markets/price-alerts";
 import { WatchError, WatchToggle } from "@/components/markets/watch-toggle";
 import { Alert, Button } from "@/components/ui/primitives";
+import { UnreadableAnswer } from "@/lib/unresolved";
 import { ApiError, describeError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
 import { toUnits } from "@/lib/decimal";
@@ -158,7 +159,7 @@ export default function AssetPage() {
           toUnits(plan.amount) !== toUnits(order.amount) ||
           plan.frequency !== order.frequency
         ) {
-          throw new Error(UNREADABLE_PLAN);
+          throw new UnreadableAnswer(UNREADABLE_PLAN);
         }
         return plan;
       }
@@ -169,7 +170,7 @@ export default function AssetPage() {
         placed.side !== order.side ||
         placed.order_type !== order.order_type
       ) {
-        throw new Error(UNREADABLE_RECEIPT);
+        throw new UnreadableAnswer(UNREADABLE_RECEIPT);
       }
       if (placed.order_type !== "market") {
         void useOrdersStore.getState().load((signal) => api.pendingOrders(token, signal));
@@ -186,7 +187,7 @@ export default function AssetPage() {
       <div className="flex flex-wrap items-center justify-between gap-3">
         <Link
           href={back.href}
-          className="inline-flex h-9 items-center gap-2 border border-border px-3 text-[11px] font-semibold tracking-[0.18em] text-ink-2 uppercase transition-colors hover:border-synthetic-yellow/60 hover:text-synthetic-yellow focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:ring-offset-2 focus-visible:ring-offset-bg focus-visible:outline-none"
+          className="inline-flex h-9 items-center gap-2 border border-border px-3 text-[11px] font-semibold tracking-[0.18em] text-ink-2 uppercase transition-colors hover:border-control hover:text-synthetic-yellow focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:ring-offset-2 focus-visible:ring-offset-bg focus-visible:outline-none"
           data-testid="asset-back"
         >
           <ArrowLeft className="size-4" aria-hidden />

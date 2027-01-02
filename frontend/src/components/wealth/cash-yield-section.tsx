@@ -1,5 +1,6 @@
 "use client";
 
+import { placeholderRef } from "@/lib/motion";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 
 import { cx } from "@/components/ui/primitives";
@@ -59,9 +60,6 @@ export function CashYieldSection({ className, onWithdraw, withdrawLocked = false
       aria-labelledby={titleId}
       className={cx(
         "@container relative overflow-hidden border border-border bg-surface p-5 sm:p-7",
-        // A gold hairline along the top edge, as on the vault's balance.
-        "before:pointer-events-none before:absolute before:inset-x-0 before:top-0 before:h-px",
-        "before:bg-gradient-to-r before:from-transparent before:via-synthetic-yellow/70 before:to-transparent",
         className,
       )}
       data-testid="cash-yield"
@@ -75,7 +73,7 @@ export function CashYieldSection({ className, onWithdraw, withdrawLocked = false
           Sovereign Yield
         </h2>
         <span
-          className="border border-synthetic-yellow/40 px-2.5 py-1 text-[10px] font-semibold tracking-[0.2em] text-synthetic-yellow uppercase"
+          className="border border-control px-2.5 py-1 text-[10px] font-semibold tracking-[0.2em] text-synthetic-yellow uppercase"
           data-testid="cash-yield-preview"
         >
           Preview · {RATE_LABEL} a year
@@ -129,12 +127,7 @@ function YieldCounter({ available, action }: { available: DecimalString; action:
       <div className="mt-7 flex flex-col gap-5 @2xl:flex-row @2xl:items-end @2xl:justify-between">
         <div className="min-w-0">
           <p className="flex items-center gap-2 text-sm text-muted">
-            {growing ? (
-              <span className="relative flex size-2" aria-hidden>
-                <span className="absolute inline-flex size-full rounded-full bg-synthetic-yellow opacity-60 motion-safe:animate-ping motion-safe:[animation-duration:2.4s]" />
-                <span className="relative inline-flex size-2 rounded-full bg-synthetic-yellow" />
-              </span>
-            ) : null}
+            {growing ? <span className="inline-flex size-2 rounded-full bg-verified" aria-hidden /> : null}
             Earned this month
           </p>
           <p className="sr-only">{`Earned this month, simulated: ${formatMoney(preview.earned)} MXN`}</p>
@@ -222,9 +215,9 @@ function Figure({ label, value, note, testId }: { label: string; value: string; 
 
 function CounterSkeleton() {
   return (
-    <div role="status" className="mt-7">
+    <div role="status" aria-busy="true" className="mt-7">
       <span className="sr-only">Loading your cash…</span>
-      <div aria-hidden className="motion-safe:animate-pulse">
+      <div ref={placeholderRef} aria-hidden className="skeleton">
         <div className="h-4 w-32 bg-surface-2" />
         <div className="mt-3 h-14 w-72 max-w-full bg-surface-2" />
         <div className="mt-6 h-1.5 bg-surface-2" />

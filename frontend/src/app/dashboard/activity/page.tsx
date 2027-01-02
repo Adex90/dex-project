@@ -22,14 +22,14 @@ export default function ActivityPage() {
     <div className="space-y-6" data-testid="activity-page">
       <Link
         href={back.href}
-        className="inline-flex h-9 items-center gap-2 border border-border px-3 text-[11px] font-semibold tracking-[0.18em] text-ink-2 uppercase transition-colors hover:border-synthetic-yellow/60 hover:text-synthetic-yellow focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:ring-offset-2 focus-visible:ring-offset-bg focus-visible:outline-none"
+        className="inline-flex h-9 items-center gap-2 text-[11px] font-semibold tracking-[0.18em] text-ink-2 uppercase transition-colors hover:text-ink focus-visible:ring-2 focus-visible:ring-action focus-visible:outline-none"
         data-testid="activity-back"
       >
         <ArrowLeft className="size-4" aria-hidden />
         {t("shell.back_to", { section: back.label })}
       </Link>
       <header className="space-y-1">
-        <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">{t("inbox.activity")}</p>
+        <p className="text-[11px] font-semibold tracking-[0.24em] text-muted uppercase">{t("inbox.activity")}</p>
         <h2 className="text-2xl font-semibold tracking-tight text-ink">{t("inbox.every_movement_of_your_money")}</h2>
         <p className="max-w-2xl text-sm text-muted">
           {t("inbox.deposits_withdrawals_trades_and_fixed_term")}

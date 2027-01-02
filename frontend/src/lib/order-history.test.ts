@@ -148,11 +148,11 @@ test("each row in words: the kind, the price, the money, when", () => {
   assert.equal(historyAmount(cancelled!), "100.00000000");
   // Mexico City time (UTC−6); the year only outside `now`'s.
   const now = Date.parse("2026-11-24T20:00:00Z");
-  assert.equal(placedTime(limitFill!, now), "Nov 24 · 12:04 PM");
+  assert.equal(placedTime(limitFill!, now), "Nov 24 · 12:04\u00a0CDMX");
   assert.equal(placedTime(marketFill!, now), null);
   assert.equal(placedTime({ placed_at: "2026-11-24T18:12:05Z", closed_at: "2026-11-24T18:12:50Z" }, now), null);
-  assert.equal(formatOrderTime("2026-11-24T18:12:00Z", now), "Nov 24 · 12:12 PM");
-  assert.equal(formatOrderTime("2025-12-30T15:15:00Z", now), "Dec 30, 2025 · 9:15 AM");
+  assert.equal(formatOrderTime("2026-11-24T18:12:00Z", now), "Nov 24 · 12:12\u00a0CDMX");
+  assert.equal(formatOrderTime("2025-12-30T15:15:00Z", now), "Dec 30, 2025 · 09:15\u00a0CDMX");
 });
 
 test("why it was rejected: what a client can act on, otherwise nothing about why", () => {

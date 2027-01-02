@@ -1,7 +1,8 @@
 "use client";
 
+import { placeholderRef } from "@/lib/motion";
 import { useId, useState } from "react";
-import { Info, Loader2, Plus, Unlink } from "lucide-react";
+import { Info, Loader2, Plus, Trash2 } from "lucide-react";
 
 import { cx } from "@/components/ui/primitives";
 import { LinkAccountForm } from "@/components/wealth/link-account-form";
@@ -25,7 +26,7 @@ import {
 import type { LinkedAccountsStatus } from "@/store/linked-accounts";
 import type { ClabeVerification, LinkedAccount, LinkedAccounts, RetiredAccount } from "@/types/wealth";
 import { t } from "@/lib/i18n";
-import { dateFormat } from "@/lib/i18n/format";
+import { formatMexicoCity } from "@/lib/time";
 
 /*
  * Linked bank accounts (roadmap item 16, migrations 0016 and 0034): where a
@@ -57,8 +58,6 @@ export interface LinkedAccountsSectionProps {
   holderName: string | null;
   className?: string;
 }
-
-const WHEN_LINKED = dateFormat({ month: "short", day: "numeric", year: "numeric" });
 
 export function LinkedAccountsSection({
   data,
@@ -106,12 +105,12 @@ export function LinkedAccountsSection({
     <section
       id="linked-accounts"
       aria-labelledby={titleId}
-      className={cx("scroll-mt-24 border border-border bg-surface", className)}
+      className={cx("scroll-mt-24 bg-surface", className)}
       data-testid="linked-accounts"
     >
       <header className="flex flex-wrap items-end justify-between gap-3 border-b border-border px-5 py-4">
         <div className="min-w-0">
-          <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">{t("account.linked.eyebrow")}</p>
+          <p className="text-xs text-muted">{t("account.linked.eyebrow")}</p>
           <h2 id={titleId} className="mt-1 text-base font-semibold tracking-tight">
             {t("account.linked.title")}
           </h2>
@@ -144,7 +143,7 @@ export function LinkedAccountsSection({
       ) : null}
 
       {adding && data ? (
-        <div className="border-b border-border bg-black/40 px-5 py-5" data-testid="linked-add-panel">
+        <div className="border-b border-border bg-surface-2 px-5 py-5" data-testid="linked-add-panel">
           <p className="mb-4 text-sm font-semibold">{t("account.linked.link_own")}</p>
           <LinkAccountForm
             onLink={onLink}
@@ -167,7 +166,7 @@ export function LinkedAccountsSection({
 
       {data === null ? (
         status === "error" ? (
-          <div role="alert" className="m-5 border border-danger/40 bg-danger-soft px-3 py-3 text-sm text-danger">
+          <div role="alert" className="m-5 border border-danger bg-danger-soft px-3 py-3 text-sm text-danger">
             <p>{describeError(error)}</p>
             <button
               type="button"
@@ -178,7 +177,7 @@ export function LinkedAccountsSection({
             </button>
           </div>
         ) : (
-          <div className="h-28 motion-safe:animate-pulse" aria-busy="true" aria-label={t("account.linked.loading")} />
+          <div ref={placeholderRef} className="h-28 skeleton" aria-busy="true" aria-label={t("account.linked.loading")} />
         )
       ) : (
         <>
@@ -215,7 +214,7 @@ export function LinkedAccountsSection({
 
           {open.length > 0 ? (
             <div className="border-t border-border" data-testid="linked-verifications">
-              <p className="px-5 pt-4 text-[11px] font-semibold tracking-[0.24em] text-muted uppercase">
+              <p className="px-5 pt-4 text-xs font-semibold text-muted">
                 {t("account.linked.verifications")}
               </p>
               <ul className="divide-y divide-border" aria-label={t("account.linked.verifications_aria")}>
@@ -284,7 +283,7 @@ function AccountRow({
           <div className="mt-2.5 flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
             <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
               <InYourNameSeal />
-              <span className="text-[11px] text-muted">{t("account.linked.on", { when: WHEN_LINKED.format(new Date(account.linked_at)) })}</span>
+              <span className="text-[11px] text-muted">{t("account.linked.on", { when: formatMexicoCity(account.linked_at, "date") })}</span>
             </span>
             {confirming ? null : (
               <button
@@ -293,7 +292,7 @@ function AccountRow({
                 className="inline-flex min-h-9 items-center gap-1.5 text-[11px] font-semibold tracking-[0.16em] text-muted uppercase transition-colors hover:text-danger focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:outline-none"
                 data-testid="linked-unlink"
               >
-                <Unlink className="size-3.5" aria-hidden />
+                <Trash2 className="size-4" aria-hidden />
                 {t("account.linked.unlink")}
               </button>
             )}
@@ -301,7 +300,7 @@ function AccountRow({
         </div>
       </div>
       {confirming ? (
-        <div className="mt-4 border border-danger/40 bg-danger-soft/40 p-4" data-testid="linked-unlink-confirm">
+        <div className="mt-4 border border-danger bg-danger-soft p-4" data-testid="linked-unlink-confirm">
           <p className="text-sm font-semibold">{t("account.linked.unlink_q", { account: accountLabel(account) })}</p>
           <p className="mt-1 text-xs leading-relaxed text-ink-2">
             {t("account.linked.permanent")}
@@ -324,7 +323,7 @@ function AccountRow({
               type="button"
               onClick={onRetire}
               disabled={retiring}
-              className="inline-flex h-10 items-center gap-2 border border-danger bg-danger px-4 text-xs font-semibold tracking-[0.14em] text-black uppercase hover:bg-danger/90 focus-visible:ring-2 focus-visible:ring-danger focus-visible:ring-offset-2 focus-visible:ring-offset-black focus-visible:outline-none disabled:opacity-60"
+              className="inline-flex h-10 items-center gap-2 border border-danger-solid bg-danger-solid px-4 text-xs font-semibold tracking-[0.14em] text-black uppercase hover:bg-danger/90 focus-visible:ring-2 focus-visible:ring-danger focus-visible:ring-offset-2 focus-visible:ring-offset-black focus-visible:outline-none disabled:opacity-60"
               data-testid="linked-unlink-confirm-button"
             >
               {retiring ? <Loader2 className="size-3.5 animate-spin" aria-hidden /> : null}

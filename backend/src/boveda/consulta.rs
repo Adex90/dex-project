@@ -100,6 +100,14 @@ pub async fn leer(pool: &PgPool, config: &Config, cliente_id: Uuid) -> AppResult
     let (dolares, tasa_usd) = divisas::dolares_del_cliente(&mut tx, cliente_id).await?;
     // El oro (0036), su media y su versión, en la misma foto.
     let oro = oro::oro_del_cliente(&mut tx, cliente_id).await?;
+    // Lo que le costó: el costo total de su último lote fiscal, a costo promedio.
+    let costo_oro: Option<Decimal> = sqlx::query_scalar(
+        "SELECT costo_total_despues FROM kyc.lotes_fiscales_oro \
+          WHERE cliente_id = $1 ORDER BY secuencia DESC LIMIT 1",
+    )
+    .bind(cliente_id)
+    .fetch_optional(&mut *tx)
+    .await?;
     tx.commit().await?;
 
     let cuenta = cuenta.ok_or_else(|| AppError::NoEncontrado("la bóveda del cliente".into()))?;
@@ -124,11 +132,14 @@ pub async fn leer(pool: &PgPool, config: &Config, cliente_id: Uuid) -> AppResult
         .collect();
     let en_mercado: Decimal = posiciones.iter().map(|p| p.valor).sum();
     let costo_mercado: Decimal = filas.iter().map(|p| p.costo).sum();
+    // Sin precio, el oro no tiene valor que comparar con su costo: queda fuera.
+    let costo_oro = oro.media.and(costo_oro).unwrap_or_default();
     // Los mutuos van a costo (su interés se realiza al liquidarse): solo las
-    // posiciones del mercado ganan o pierden mientras se tienen.
-    let base = invertido + costo_mercado;
+    // posiciones del mercado y el oro ganan o pierden mientras se tienen.
+    let base = invertido + costo_mercado + costo_oro;
+    let ganancia_no_realizada = (en_mercado - costo_mercado) + (oro_en_pesos - costo_oro);
     let rendimiento_no_realizado = if base > Decimal::ZERO {
-        let mut r = ((en_mercado - costo_mercado) * Decimal::ONE_HUNDRED / base).round_dp(2);
+        let mut r = (ganancia_no_realizada * Decimal::ONE_HUNDRED / base).round_dp(2);
         r.rescale(2);
         r
     } else {
@@ -150,6 +161,8 @@ pub async fn leer(pool: &PgPool, config: &Config, cliente_id: Uuid) -> AppResult
         comprometido: dinero::con_escala(cuenta.saldo_comprometido),
         invertido: dinero::con_escala(invertido),
         rendimiento_no_realizado,
+        ganancia_no_realizada: dinero::con_escala(ganancia_no_realizada),
+        costo_base: dinero::con_escala(base),
         dolares: dinero::con_escala(dolares),
         dolares_en_pesos: dinero::con_escala(dolares_en_pesos),
         tasa_usd,

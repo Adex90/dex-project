@@ -44,7 +44,7 @@ import {
 import { cleanIdInput, describeKycMessage, todayInMexicoCity } from "@/lib/kyc";
 import { t } from "@/lib/i18n";
 import { tx } from "@/lib/i18n/rich";
-import { LOCALE } from "@/lib/i18n/format";
+import { formatMexicoCity } from "@/lib/time";
 
 /*
  * A company's verification (persona moral, migration 0036), on
@@ -325,7 +325,7 @@ export function CompanyVerification({
         <section
           aria-labelledby="company-status-title"
           data-testid="company-status"
-          className="space-y-5 border border-border bg-surface p-5 sm:p-7"
+          className="space-y-5 bg-surface p-5 sm:p-7"
         >
           <StageSummary
             stage={current}
@@ -357,7 +357,7 @@ export function CompanyVerification({
             {current === "verified" ? (
               <Link
                 href={TREASURY_PATH}
-                className="inline-flex h-10 items-center justify-center gap-2 rounded-lg bg-accent px-4 text-sm font-medium text-accent-ink shadow-sm transition hover:brightness-110 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg focus-visible:outline-none"
+                className="inline-flex h-10 items-center justify-center gap-2 bg-accent px-4 text-sm font-medium text-accent-ink shadow-sm transition hover:brightness-110 focus-visible:ring-2 focus-visible:ring-accent focus-visible:ring-offset-2 focus-visible:ring-offset-bg focus-visible:outline-none"
               >
                 {t("verify.set_up_your_treasury_users")}
                 <ArrowRight className="size-4" aria-hidden />
@@ -380,7 +380,7 @@ export function CompanyVerification({
         <section
           aria-labelledby="company-form-title"
           data-testid="company-form"
-          className="space-y-6 border border-border bg-surface p-5 sm:p-7"
+          className="space-y-6 bg-surface p-5 sm:p-7"
         >
           <div className="space-y-1.5">
             <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">
@@ -493,7 +493,7 @@ function StageSummary({
       title: t("verify.waiting_for_your_legal_representative"),
       body: (
         <>
-          {tx("verify.we_asked_to_accept_the_representation", { email: <span className="font-medium break-all text-ink">{rep.email}</span> })}
+          {tx("verify.we_asked_to_accept_the_representation", { email: <span className="inline-block max-w-full font-medium [overflow-wrap:anywhere] text-ink">{rep.email}</span> })}
         </>
       ),
     },
@@ -502,7 +502,7 @@ function StageSummary({
       title: t("verify.your_legal_representative_declined"),
       body: (
         <>
-          {tx("verify.declined_the_representation_invite_them_again", { email: <span className="font-medium break-all text-ink">{rep.email}</span> })}
+          {tx("verify.declined_the_representation_invite_them_again", { email: <span className="inline-block max-w-full font-medium [overflow-wrap:anywhere] text-ink">{rep.email}</span> })}
         </>
       ),
     },
@@ -537,10 +537,10 @@ function StageSummary({
   const { icon, title, body } = copy[stage === "file" ? "representative" : stage];
   const tone =
     stage === "verified"
-      ? "bg-verified/15 text-verified"
+      ? "bg-verified-soft text-verified"
       : stage === "rejected" || stage === "declined"
-        ? "bg-danger/15 text-danger"
-        : "bg-synthetic-yellow/15 text-synthetic-yellow";
+        ? "bg-danger-soft text-danger"
+        : "bg-surface-2 text-synthetic-yellow";
   return (
     <div className="flex flex-col gap-4 sm:flex-row sm:items-start">
       <div className={cx("flex size-10 shrink-0 items-center justify-center", tone)}>{icon}</div>
@@ -566,7 +566,7 @@ function StageSummary({
           <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs text-muted" aria-live="polite">
             <span>
               {polling.lastChecked
-                ? t("verify.checked", { value: polling.lastChecked.toLocaleTimeString(LOCALE, { hour: "2-digit", minute: "2-digit", second: "2-digit" }) })
+                ? t("verify.checked", { value: formatMexicoCity(polling.lastChecked, "time") })
                 : null}
             </span>
             <button
@@ -612,7 +612,7 @@ function RecordDetails({ record }: { record: ExpedienteEmpresa }) {
       t("verify.legal_representative"),
       <>
         {rep.nombre ? `${rep.nombre} · ` : null}
-        <span className="break-all">{rep.email}</span>
+        <span className="inline-block max-w-full [overflow-wrap:anywhere]">{rep.email}</span>
         {rep.aceptacion === "ACTIVO" ? (
           <span className="ml-1.5 inline-flex items-center gap-0.5 text-xs font-semibold text-verified">
             <Check className="size-3" aria-hidden />

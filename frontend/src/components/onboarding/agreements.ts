@@ -10,8 +10,9 @@
  * documents of that version. Client screens never use the words of an AML
  * hold (e2e/aml.mjs TIP_OFF).
  *
- * The wording lives in the dictionary (lib/i18n/agreements.ts), word for word:
- * legal reviews it before any Spanish is written there (art. 105 LIC, risk 70).
+ * The wording lives in the dictionary (lib/i18n/agreements.ts), its English
+ * word for word; the Spanish there waits for Legal's sign-off (art. 105 LIC,
+ * risk 70, docs/legal-copy-review-pr4.md).
  *
  * Pure data and functions with relative `.ts` imports, so `node --test` runs them.
  */

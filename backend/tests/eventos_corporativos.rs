@@ -8,6 +8,7 @@
 mod comun;
 
 use axum::http::StatusCode;
+use chrono::{Duration, NaiveDate};
 use comun::*;
 use serde_json::{json, Value};
 use sqlx::PgPool;
@@ -51,9 +52,20 @@ fn claves(v: &Value) -> Vec<String> {
         .collect()
 }
 
+/// La migración fecha los eventos de muestra desde su día: en las primeras
+/// semanas de un trimestre los últimos caen más allá del horizonte del
+/// calendario. Aquí se adelantan cinco semanas (conservan su día de la semana).
+async fn muestras_dentro_del_horizonte(pool: &PgPool) {
+    sqlx::query("UPDATE mercado.eventos_corporativos SET fecha = fecha - 35 WHERE fecha > current_date + 180")
+        .execute(pool)
+        .await
+        .unwrap();
+}
+
 #[sqlx::test(migrations = "../migrations")]
 async fn el_catalogo_en_orden_con_sus_tipos_y_estimados(pool: PgPool) {
     let cfg = preparar(&pool).await;
+    muestras_dentro_del_horizonte(&pool).await;
     let api = Api::nueva(&pool, cfg.clone());
     let ana = cliente(&pool, &cfg, "Ana").await;
     let token = api.token(ana.cliente.id).await;
@@ -121,6 +133,7 @@ async fn el_catalogo_en_orden_con_sus_tipos_y_estimados(pool: PgPool) {
 #[sqlx::test(migrations = "../migrations")]
 async fn mi_portafolio_lo_que_tengo_lo_que_sigo_y_mis_inversiones_a_plazo(pool: PgPool) {
     let cfg = preparar(&pool).await;
+    muestras_dentro_del_horizonte(&pool).await;
     let api = Api::nueva(&pool, cfg.clone());
     let ana = cliente(&pool, &cfg, "Ana").await;
     depositar(&pool, &cfg, ana.cuenta_ifpe.id, "20000").await;
@@ -196,6 +209,45 @@ async fn mi_portafolio_lo_que_tengo_lo_que_sigo_y_mis_inversiones_a_plazo(pool: 
     assert_eq!(eventos(&suyo).len(), 0, "{suyo}");
 }
 
+/// Lo que `muestras_dentro_del_horizonte` aparta de las demás pruebas: el
+/// calendario sigue sin pasar de 183 días. El último día del horizonte entra y
+/// el siguiente ya no.
+#[sqlx::test(migrations = "../migrations")]
+async fn el_calendario_no_pasa_de_183_dias(pool: PgPool) {
+    let cfg = preparar(&pool).await;
+    muestras_dentro_del_horizonte(&pool).await;
+    let api = Api::nueva(&pool, cfg.clone());
+    let ana = cliente(&pool, &cfg, "Ana").await;
+    let token = api.token(ana.cliente.id).await;
+
+    let v = api.calendario(&token, "").await;
+    let desde: NaiveDate = v["from"].as_str().unwrap().parse().unwrap();
+    let hasta: NaiveDate = v["until"].as_str().unwrap().parse().unwrap();
+    assert_eq!(hasta, desde + Duration::days(183));
+
+    // Los dos reportes de Tesla: uno al último día, el otro al día siguiente.
+    let ids: Vec<Uuid> =
+        sqlx::query_scalar("SELECT id FROM mercado.eventos_corporativos WHERE ticker = 'STSLA' ORDER BY fecha")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+    assert_eq!(ids.len(), 2);
+    for (id, fecha) in ids.into_iter().zip([hasta, hasta + Duration::days(1)]) {
+        sqlx::query("UPDATE mercado.eventos_corporativos SET fecha = $2 WHERE id = $1")
+            .bind(id)
+            .bind(fecha)
+            .execute(&pool)
+            .await
+            .unwrap();
+    }
+
+    let v = api.calendario(&token, "").await;
+    assert_eq!(eventos(&v).len(), 16, "{v}");
+    let tesla: Vec<&str> =
+        eventos(&v).iter().filter(|e| e["ticker"] == "STSLA").map(|e| e["date"].as_str().unwrap()).collect();
+    assert_eq!(tesla, [hasta.to_string()], "{v}");
+}
+
 #[sqlx::test(migrations = "../migrations")]
 async fn sin_modo_demo_solo_los_activos_de_precio_real(pool: PgPool) {
     let mut cfg = preparar(&pool).await;
@@ -215,6 +267,7 @@ async fn sin_modo_demo_solo_los_activos_de_precio_real(pool: PgPool) {
 #[sqlx::test(migrations = "../migrations")]
 async fn rechazos(pool: PgPool) {
     let cfg = preparar(&pool).await;
+    muestras_dentro_del_horizonte(&pool).await;
     let api = Api::nueva(&pool, cfg.clone());
     let ana = cliente(&pool, &cfg, "Ana").await;
     let token = api.token(ana.cliente.id).await;

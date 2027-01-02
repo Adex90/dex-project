@@ -2,7 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { ShieldCheck, SlidersHorizontal, Timer } from "lucide-react";
+import { ShieldCheck, Timer } from "lucide-react";
 
 import { Badge, Card, CardHeader, Skeleton, cx } from "@/components/ui/primitives";
 import { SegmentedControl } from "@/components/ui/segmented-control";
@@ -60,8 +60,6 @@ export function PreferencesCard({
   return (
     <Card data-testid="preferences-card">
       <CardHeader
-        icon={<SlidersHorizontal className="size-[18px]" aria-hidden />}
-        eyebrow={t("security.preferences")}
         title={t("security.session_security")}
       />
       <div className="divide-y divide-border">
@@ -78,7 +76,7 @@ export function PreferencesCard({
             </div>
           </div>
           {timeout === null ? (
-            <Skeleton className="h-10 w-full" />
+            <div aria-busy="true"><Skeleton className="h-10 w-full" /></div>
           ) : (
             <SegmentedControl
               legend={t("security.sign_out_after_inactivity")}
@@ -107,7 +105,7 @@ export function PreferencesCard({
               </h3>
             </div>
             {preferences === null ? (
-              <Skeleton className="h-5 w-12" />
+              <div aria-busy="true"><Skeleton className="h-5 w-12" /></div>
             ) : preferences.twoStepEnabled ? (
               <Badge tone="accent" className="bg-synthetic-yellow text-black">
                 {t("security.on")}

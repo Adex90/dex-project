@@ -1,5 +1,6 @@
 "use client";
 
+import { ActionButton } from "@/components/admin/stale";
 import { useState } from "react";
 import { ClipboardCheck, Hand, Undo2 } from "lucide-react";
 
@@ -214,10 +215,10 @@ export function ResolutionForm({
     <Section title={t("aml.resolution")} icon={<ClipboardCheck className="size-3.5" aria-hidden />}>
       {actions.includes("TOMAR") ? (
         <div className="flex flex-wrap items-center gap-3">
-          <Button onClick={() => void runQuick("TOMAR")} loading={quick.busy} disabled={busy}>
+          <ActionButton onClick={() => void runQuick("TOMAR")} loading={quick.busy} disabled={busy}>
             <Hand className="size-4" aria-hidden />
             {t("aml.take_for_review")}
-          </Button>
+          </ActionButton>
           <p className="text-xs text-muted">{t("aml.assigns_the_alert_to_you_so")}</p>
         </div>
       ) : null}
@@ -232,7 +233,7 @@ export function ResolutionForm({
           }}
         >
           {alerta.resolucion_propuesta === "FALSO_POSITIVO" ? (
-            <Alert tone="info">
+            <Alert band tone="info">
               {t("aml.a_false_positive_proposal_is_awaiting")}
             </Alert>
           ) : null}
@@ -253,7 +254,7 @@ export function ResolutionForm({
           </fieldset>
 
           {decision === "CONFIRMAR" ? (
-            <div className="space-y-3 rounded-lg border border-border p-3">
+            <div className="space-y-3 border-t border-rule pt-3">
               <fieldset className="space-y-2">
                 <legend className="mb-1 text-xs font-medium text-ink-2">{t("aml.report_type")}</legend>
                 <div className="grid gap-2 sm:grid-cols-2">
@@ -290,7 +291,7 @@ export function ResolutionForm({
           ) : null}
 
           {decision === "ESCALAR" && !restricted ? (
-            <div className="rounded-lg border border-border p-3">
+            <div className="border-t border-rule pt-3">
               <Checkbox
                 id={`restrict-escalate-${alerta.id}`}
                 checked={congelar}
@@ -302,7 +303,7 @@ export function ResolutionForm({
           ) : null}
 
           {decision === "FALSO_POSITIVO" && restricted ? (
-            <div className="space-y-3 rounded-lg border border-border p-3">
+            <div className="space-y-3 border-t border-rule pt-3">
               <p className="text-sm text-ink-2">{FOUR_EYES_NOTE}</p>
               {pendingRequest ? (
                 <p className="text-xs text-muted">
@@ -361,7 +362,7 @@ export function ResolutionForm({
 
           <div className="flex flex-wrap items-center justify-between gap-2">
             {actions.includes("LIBERAR") ? (
-              <Button
+              <ActionButton
                 type="button"
                 variant="ghost"
                 size="sm"
@@ -372,13 +373,13 @@ export function ResolutionForm({
               >
                 <Undo2 className="size-3.5" aria-hidden />
                 {t("aml.release")}
-              </Button>
+              </ActionButton>
             ) : (
               <span />
             )}
-            <Button type="submit" disabled={!decision || busy} loading={decide.busy && !confirming}>
+            <ActionButton type="submit" disabled={!decision || busy} loading={decide.busy && !confirming}>
               {decision ? `${DECISION_COPY[decision].label.replace(/ \(UIF report\)$/, "")}` : t("aml.choose_a_decision")}
-            </Button>
+            </ActionButton>
           </div>
         </form>
       ) : null}
@@ -394,13 +395,13 @@ export function ResolutionForm({
               <Button variant="ghost" onClick={() => setConfirming(null)} disabled={decide.busy} data-autofocus>
                 {t("aml.cancel")}
               </Button>
-              <Button
+              <ActionButton
                 variant={confirming.accion === "FALSO_POSITIVO" ? "primary" : "danger"}
                 onClick={() => void send(confirming)}
                 loading={decide.busy}
               >
                 {confirming.accion === "FALSO_POSITIVO" ? t("aml.clear_alert") : confirming.accion === "CONFIRMAR" ? t("aml.confirm") : t("aml.escalate")}
-              </Button>
+              </ActionButton>
             </>
           }
         >

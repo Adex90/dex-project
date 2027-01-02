@@ -29,7 +29,7 @@ export function MarketNotice({
     <section className="flex flex-col items-center border border-border bg-surface px-6 py-14 text-center" data-testid={testId}>
       <span
         aria-hidden
-        className="grid size-12 place-items-center border border-dashed border-synthetic-yellow/40 text-synthetic-yellow"
+        className="grid size-12 place-items-center border border-dashed border-control text-synthetic-yellow"
       >
         <Icon className="size-5" />
       </span>

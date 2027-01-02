@@ -130,6 +130,74 @@ class Services(unittest.TestCase):
             self.assertFalse(name.startswith("strawberryswap-"))
 
 
+class Status(unittest.TestCase):
+    """What `status` says about gas, on a machine whose services are well, with the chain that each test wants."""
+
+    machine = (TOOLS / "machine.sh").read_text()
+    who = {"RELAYER": "0x" + "a1" * 20, "OPERATOR": "0x" + "b2" * 20, "AUTOMATOR": "0x" + "c3" * 20}
+    price = f"0x{1590 * 10**18:064x}{1_800_000_000:064x}"
+    stand_ins = {
+        "curl": rf"""#!/bin/bash
+case "$*" in
+  *eth_getBalance*) for one in $HAVE; do [[ $* != *"${{one%=*}}"* ]] || printf '{{"result":"%#x"}}' "${{one#*=}}"; done ;;
+  *eth_gasPrice*) echo '{{"result":"{20_130_000:#x}"}}' ;;
+  *eth_call*) echo '{{"result":"{price}"}}' ;;
+  *eth_getBlockByNumber*) echo '{{"result":{{"timestamp":"{1_800_000_010:#x}"}}}}' ;;
+  *ETHUSD*) echo '{{"price":"1590.00"}}' ;;
+  *) printf 400 ;;
+esac
+""",
+        "systemctl": "#!/bin/bash\n[ $1 = show ] && echo 0 || echo active\n",
+        "id": "#!/bin/bash\necho 0\n",
+    }
+
+    def status(self, **test_eth: float) -> list[str]:
+        with tempfile.TemporaryDirectory() as folder:
+            at = Path(folder)
+            (at / "bin").mkdir()
+            for name, script in self.stand_ins.items():
+                (at / "bin" / name).write_text(script)
+                (at / "bin" / name).chmod(0o755)
+            (at / "deployment.env").write_text("".join(f"{k}={v}\n" for k, v in {**self.who, "FEED": "0x" + "d4" * 20}.items()))
+            here = self.machine.replace("ETC=/etc/strawberryswap", f"ETC={at}").replace("OPT=/opt/strawberryswap", f"OPT={at}")
+            (at / "machine.sh").write_text(here)
+            have = " ".join(f"{self.who[k]}={round(v * 1e18)}" for k, v in test_eth.items())
+            done = subprocess.run(["bash", str(at / "machine.sh"), "status"], env={"PATH": f"{at / 'bin'}:/usr/bin:/bin", "HAVE": have}, capture_output=True, text=True, timeout=60)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertIn("on the chain: 1590.00 dollars, 10 seconds old", done.stdout.splitlines())
+        return [line for line in done.stdout.splitlines() if "gas of the" in line]
+
+    def test_it_says_for_how_long_there_are_prices(self):
+        said = self.status(RELAYER=0.005, OPERATOR=0.0198, AUTOMATOR=0.0199)
+        self.assertEqual(said, [
+            f"gas of the prices: 0.0050 test ETH at {self.who['RELAYER']}, for about 7 hours",
+            f"gas of the rebalancer: 0.0198 test ETH at {self.who['OPERATOR']}",
+            f"gas of the relay: 0.0199 test ETH at {self.who['AUTOMATOR']}",
+        ])
+
+    def test_it_says_where_to_send_more_before_it_runs_out(self):
+        said = self.status(RELAYER=0.0019, OPERATOR=0.0009, AUTOMATOR=0.0049)
+        self.assertEqual(said[1::2], [
+            f"SEND TEST ETH to {self.who[who]}: the gas of the {what} runs out"
+            for who, what in {"RELAYER": "prices", "OPERATOR": "rebalancer", "AUTOMATOR": "relay"}.items()
+        ])
+        self.assertIn(", for about 2 hours", said[0])
+
+    def test_a_node_that_does_not_answer_is_not_an_empty_account(self):
+        said = self.status()
+        self.assertEqual(said[0], f"gas of the prices: ? test ETH at {self.who['RELAYER']}, for about ? hours")
+        self.assertEqual(len(said), 3)
+
+    def test_its_numbers_are_the_services_own(self):
+        """Two prices a minute, and twice what one transaction of each of the others may cost."""
+        unit = {name: (TOOLS / f"units/strawberryswap-{name}.service").read_text() for name in ("prices", "rebalancer")}
+        self.assertIn("--interval-ms 30000 ", unit["prices"])
+        least = {who: float(x) for who, x in re.findall(r"(OPERATOR|AUTOMATOR) \w+ ([0-9.]+)", self.machine)}
+        most = lambda gas, fee, text: int(re.search(gas, text)[1]) * int(re.search(fee, text)[1]) / 1e18
+        self.assertGreaterEqual(least["OPERATOR"], 2 * most(r"--gas-limit (\d+)", r"--max-fee-wei (\d+)", unit["rebalancer"]))
+        self.assertGreaterEqual(least["AUTOMATOR"], 2 * most(r"gasLimit: (\d+)", r"maxFeeWei: (\d+)", self.machine))
+
+
 STAND_IN = r"""#!/bin/bash
 # Answers what the test wrote down, and notes what was asked
 echo "$*" >>"$NOTES"

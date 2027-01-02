@@ -1,21 +1,21 @@
 import assert from "node:assert/strict";
+import { createHash } from "node:crypto";
 import { readFileSync, readdirSync } from "node:fs";
 import { test } from "node:test";
 
 import { CATALOG, t, type Message, type MessageKey } from "./i18n/index.ts";
 
-/** Wording that regulation reserves: its Spanish is for legal to approve (art. 105 LIC, risk 70). */
+/**
+ * Wording that regulation reserves. Its Spanish ships in the PR 4 draft for
+ * Legal to approve (art. 105 LIC, risk 70; docs/legal-copy-review-pr4.md), and
+ * every such message keeps its [LEGAL_REVIEW] mark, checked below.
+ */
 const REGULATED =
   /\b(vaults?|custody|custodian|trust|fideicomiso|IFPE|SOFOM|deposits?|deposited|savings|credit(ed|s)?|yield|b[oó]veda|custodia|dep[oó]sito|ahorro|cr[eé]dito|rendimientos?)\b/i;
 
 const messages = Object.entries(CATALOG) as [string, Message][];
 const holes = (text: string) => (text.match(/\{\w+\}/g) ?? []).sort().join();
 
-test("regulated wording is left in English until legal reviews it", () => {
-  for (const [key, message] of messages) {
-    if (REGULATED.test(message.en) || REGULATED.test(message.es ?? "")) assert.equal(message.es, undefined, key);
-  }
-});
 
 test("each regulated message is marked for legal review in the source", () => {
   const dir = new URL("./i18n/", import.meta.url);
@@ -85,14 +85,23 @@ test("the Spanish keeps the placeholders of the English", () => {
   for (const [key, message] of messages) if (message.es !== undefined) assert.equal(holes(message.es), holes(message.en), key);
 });
 
-test("the agreements stay word for word in English", () => {
-  for (const [key, message] of messages) if (key.startsWith("agreements.")) assert.equal(message.es, undefined, key);
+// The Spanish is proposed beside it for Legal to sign off (docs/legal-copy-review-pr4.md); any change to
+// the English, the wording clients have accepted, fails here and needs Legal too.
+test("the agreements keep their English word for word", () => {
+  const english = messages
+    .filter(([key]) => key.startsWith("agreements."))
+    .map(([key, message]) => `${key}=${message.en}`)
+    .sort()
+    .join("\n");
+  assert.equal(createHash("sha256").update(english).digest("hex"), "74ad856dc9c63725362d24b5af424294ecce8dc4021470a1320141a7b7251a1c");
 });
 
 test("es-MX is the default, English the fallback", () => {
   assert.equal(t("shell.nav.transfers"), "Transferencias");
-  assert.equal(t("shell.nav.vault"), "Vault");
+  assert.equal(t("shell.nav.vault"), "Bóveda");
   assert.equal(t("account.linked.count", { n: 1, max: 3 }), "1 de 3 cuentas vinculadas");
+  const untranslated = messages.find(([, m]) => m.es === undefined);
+  if (untranslated) assert.equal(t(untranslated[0] as MessageKey), untranslated[1].routeA?.en ?? untranslated[1].en);
 });
 
 test("no client wording in Spanish tips anyone off", () => {

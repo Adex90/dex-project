@@ -1,5 +1,6 @@
 "use client";
 
+import { ActionButton } from "@/components/admin/stale";
 import { useCallback, useEffect, useState } from "react";
 import { Building2, ScrollText, ShieldCheck, Users } from "lucide-react";
 
@@ -7,13 +8,14 @@ import { Dialog } from "@/components/admin/aml/dialog";
 import { Facts, MxTime, Section } from "@/components/admin/aml/parts";
 import { CheckItem, ClientTextField, ConfirmDialog } from "@/components/admin/ops/parts";
 import { opsMessage, useOpsSubmit } from "@/components/admin/ops/use-ops-submit";
-import { Alert, Badge, Button, Skeleton } from "@/components/ui/primitives";
+import { Alert, Badge, Skeleton } from "@/components/ui/primitives";
 import { api } from "@/lib/api/endpoints";
 import type { CasoEmpresa, Uuid } from "@/lib/api/types";
 import { ownerSummary } from "@/lib/beneficial-owners";
 import { COMPANY_STATE_LABELS, ROLE_LABELS, ROLE_STATE_LABELS, companyWarningInEnglish, limitsText } from "@/lib/company";
 import { checkClientText } from "@/lib/operations";
 import { t } from "@/lib/i18n";
+import { isOne } from "@/lib/i18n/format";
 import { tx } from "@/lib/i18n/rich";
 
 /*
@@ -102,17 +104,17 @@ export function CompanyCaseDrawer({
       footer={
         caso && inReview ? (
           <>
-            <Button variant="secondary" size="sm" onClick={() => setVerdict("RECHAZADA")} data-testid="ops-company-reject">
+            <ActionButton variant="secondary" size="sm" onClick={() => setVerdict("RECHAZADA")} data-testid="ops-company-reject">
               {t("ops.ask_for_corrections")}
-            </Button>
-            <Button
+            </ActionButton>
+            <ActionButton
               size="sm"
               onClick={() => setVerdict("VERIFICADA")}
               disabled={!accepted || !hasOwners}
               data-testid="ops-company-verify"
             >
               {t("ops.verify_the_company")}
-            </Button>
+            </ActionButton>
           </>
         ) : null
       }
@@ -120,7 +122,7 @@ export function CompanyCaseDrawer({
       <div className="space-y-5" data-testid="ops-company-case">
         {loadError ? <Alert tone="error">{loadError}</Alert> : null}
         {!caso || !e ? (
-          <Skeleton className="h-96" />
+          <div aria-busy="true"><Skeleton className="h-96" /></div>
         ) : (
           <>
             <Section title={t("ops.company")} icon={<Building2 className="size-4" aria-hidden />}>
@@ -134,7 +136,7 @@ export function CompanyCaseDrawer({
                 ]}
               />
               {caso.advertencias.map((w) => (
-                <Alert key={w} tone="warning">
+                <Alert band key={w} tone="warning">
                   {companyWarningInEnglish(w)}
                 </Alert>
               ))}
@@ -173,7 +175,7 @@ export function CompanyCaseDrawer({
               {owners && owners.vigentes.length > 0 ? (
                 <ul className="space-y-2" data-testid="ops-company-owners">
                   {owners.vigentes.map((o) => (
-                    <li key={o.id} className="border border-border px-3 py-2 text-[13px]" data-testid="ops-company-owner">
+                    <li key={o.id} className="border-l-2 border-rule pl-3 py-1 text-[13px]" data-testid="ops-company-owner">
                       <p className="font-medium text-ink">{o.nombre_completo}</p>
                       <p className="text-muted">{ownerSummary(o)}</p>
                       <p className="text-muted">
@@ -194,7 +196,7 @@ export function CompanyCaseDrawer({
                 <CheckItem ok={false} label={t("ops.no_beneficial_owners_registered_the_company")} />
               )}
               {owners && owners.bajas.length > 0 ? (
-                <p className="mt-2 text-[11px] text-muted">{tx("ops.removed_kept_on_record", { length: owners.bajas.length })}</p>
+                <p className="mt-2 text-[11px] text-muted">{isOne(owners.bajas.length) ? t("ops.one_removed_kept_on_record") : tx("ops.removed_kept_on_record", { length: owners.bajas.length })}</p>
               ) : null}
             </Section>
 
@@ -217,7 +219,7 @@ export function CompanyCaseDrawer({
             </Section>
 
             {!inReview ? (
-              <Alert tone="info">{t("ops.this_record_already_has_its_verdict")}</Alert>
+              <Alert band tone="info">{t("ops.this_record_already_has_its_verdict")}</Alert>
             ) : null}
           </>
         )}

@@ -57,7 +57,7 @@ export function ActingForBanner({ token, acting }: { token: string; acting: Acti
   return (
     <div
       role="status"
-      className="border border-synthetic-yellow bg-synthetic-yellow/10 px-4 py-3 text-sm"
+      className="border border-synthetic-yellow bg-surface-2 px-4 py-3 text-sm"
       data-testid="acting-for-banner"
       data-role={view?.rol ?? ""}
     >

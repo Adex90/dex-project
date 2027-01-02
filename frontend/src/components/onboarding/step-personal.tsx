@@ -4,6 +4,7 @@ import { useMemo, useRef, useState, type FormEvent } from "react";
 import { ArrowRight, Save } from "lucide-react";
 
 import { Alert, Button } from "@/components/ui/primitives";
+import { dropDraft, keepDraft, readDraft } from "@/lib/drafts";
 import { ApiError, describeError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
 import type { DatosGuardados, VistaExpediente } from "@/lib/api/types";
@@ -32,6 +33,7 @@ import { FormField, OkNote } from "./parts";
 import { t } from "@/lib/i18n";
 import { tx } from "@/lib/i18n/rich";
 import { LOCALE } from "@/lib/i18n/format";
+import { useAuthStore } from "@/store/auth";
 
 const birthDate = new Intl.DateTimeFormat(LOCALE, { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" });
 
@@ -58,7 +60,9 @@ export function StepPersonal({
   onReload: () => void;
   onUnauthorized: () => void;
 }) {
-  const [form, setForm] = useState<ProfileForm>(() => profileFormFromFile(file));
+  // What was typed and not saved survives an idle sign-out (lib/drafts.ts).
+  const draftKey = `kyc:${useAuthStore((s) => s.clientId)}`;
+  const [form, setForm] = useState<ProfileForm>(() => readDraft<ProfileForm>(draftKey) ?? profileFormFromFile(file));
   const [touched, setTouched] = useState<Partial<Record<ProfileField, boolean>>>({});
   const [submitted, setSubmitted] = useState(false);
   const [serverErrors, setServerErrors] = useState<Partial<Record<ProfileField, string>>>({});
@@ -71,7 +75,11 @@ export function StepPersonal({
   const check = useMemo(() => checkProfile(profileInputFromForm(form), today), [form, today]);
 
   const set = (field: ProfileField, value: string) => {
-    setForm((f) => ({ ...f, [field]: value }));
+    setForm((f) => {
+      const next = { ...f, [field]: value };
+      keepDraft(draftKey, next);
+      return next;
+    });
     setServerErrors((e) => {
       if (!(field in e)) return e;
       const next = { ...e };
@@ -110,6 +118,7 @@ export function StepPersonal({
     setSaving(true);
     try {
       const result = await api.kycSaveProfile(token, body);
+      dropDraft(draftKey);
       onSaved(result);
       if (result.advertencias.length === 0) {
         onContinue();
@@ -320,7 +329,7 @@ export function StepPersonal({
       </fieldset>
 
       {saved && savedCurrent ? (
-        <div ref={savedAlertRef} tabIndex={-1} className="space-y-3 rounded-lg focus:outline-none">
+        <div ref={savedAlertRef} tabIndex={-1} className="space-y-3 focus:outline-none">
           <Alert tone="warning" title={t("verify.saved_a_person_will_review_these")}>
             <ul className="list-disc space-y-0.5 pl-4">
               {saved.warnings.map((w) => (

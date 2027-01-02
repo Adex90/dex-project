@@ -12,9 +12,9 @@ import { CashYieldSection } from "@/components/wealth/cash-yield-section";
 import { CurrencyBalances } from "@/components/wealth/currency-balances";
 import { useFxConverter } from "@/components/wealth/fx-converter-drawer";
 import { LinkedAccountsSection } from "@/components/wealth/linked-accounts-section";
-import { WithdrawSection } from "@/components/wealth/withdraw-section";
 import { WithdrawalDrawer } from "@/components/wealth/withdrawal-drawer";
 import { useLinkedAccounts } from "@/hooks/use-linked-accounts";
+import { UnreadableAnswer } from "@/lib/unresolved";
 import { ApiError } from "@/lib/api/client";
 import { api } from "@/lib/api/endpoints";
 import { MODULOS_PROTOTIPO, SHOW_MOCK_PRODUCTS } from "@/lib/config";
@@ -36,7 +36,7 @@ const INVALID_AMOUNT = t("account.page.invalid_amount");
 /*
  * Account: the wealth and treasury dashboard, around the IFPE sight account.
  *
- * - Withdraw (components/wealth/withdraw-section.tsx): the fiat off-ramp
+ * - Withdraw (components/wealth/withdraw-section.tsx, in the account's card): the fiat off-ramp
  *   (components/wealth/withdrawal-drawer.tsx), by SPEI to a linked bank
  *   account in the client's own name, from the available cash only. Money
  *   leaving needs a fresh "Confirm it's you" (step-up, roadmap item 22).
@@ -54,10 +54,9 @@ const INVALID_AMOUNT = t("account.page.invalid_amount");
  *   card (card-management.tsx). Both are mocks.
  * - The account itself (balance, CLABE, deposits) and its ledger, as before.
  *
- * Layout: one column on phones (withdraw, currencies, account, linked
- * accounts, ledger); from xl, the currencies, the account and the linked
- * accounts in two thirds, withdraw in the third beside them, and the ledger
- * across the full width (a wide table, 760 px at least).
+ * Layout: one column on phones (currencies, account with Withdraw, linked
+ * accounts, ledger); from xl, the account in two thirds, the linked accounts
+ * beside it, and the ledger across the full width.
  */
 export default function AccountPage() {
   const router = useRouter();
@@ -101,7 +100,7 @@ export default function AccountPage() {
       // A 2xx means the money left: never claim a failure that may be false.
       const parsed = parseWithdrawalReceipt(body);
       if (!parsed || parsed.withdrawal.linked_account.id !== request.linked_account_id) {
-        throw new Error(UNREADABLE_RECEIPT);
+        throw new UnreadableAnswer(UNREADABLE_RECEIPT);
       }
       // The vault's socket brings the new balance; the ledger and the summary follow.
       void refresh();
@@ -111,8 +110,8 @@ export default function AccountPage() {
   );
 
   return (
-    <div className="space-y-6">
-      <div className="grid gap-4 sm:gap-6 xl:grid-cols-3">
+    <div className="space-y-10 sm:space-y-14">
+      <div className="grid items-start gap-4 sm:gap-6 xl:grid-cols-3">
         {SHOW_MOCK_PRODUCTS ? (
           <>
             <CashYieldSection
@@ -123,13 +122,7 @@ export default function AccountPage() {
             {/* self-start: as tall as its content, not stretched beside the two sections it spans. */}
             <CardManagement className="min-w-0 xl:col-start-3 xl:row-span-2 xl:row-start-1 xl:self-start" />
           </>
-        ) : (
-          <WithdrawSection
-            className="min-w-0 xl:col-start-3 xl:row-start-1 xl:self-start"
-            onWithdraw={() => setWithdrawing(true)}
-            locked={kycLocked}
-          />
-        )}
+        ) : null}
         {MODULOS_PROTOTIPO ? (
           <CurrencyBalances className="min-w-0 xl:col-span-2" onConvert={() => fx.open()} locked={kycLocked} />
         ) : null}
@@ -140,10 +133,11 @@ export default function AccountPage() {
             token={token}
             kycLocked={kycLocked}
             onChanged={refresh}
+            onWithdraw={SHOW_MOCK_PRODUCTS ? undefined : () => setWithdrawing(true)}
           />
         </div>
         <LinkedAccountsSection
-          className="min-w-0 xl:col-span-2"
+          className={SHOW_MOCK_PRODUCTS ? "min-w-0 xl:col-span-2" : "min-w-0 xl:col-start-3 xl:row-start-1"}
           data={linked}
           status={linkedStatus}
           error={linkedError}

@@ -1,5 +1,6 @@
 import { companyHeaderFor } from "../acting-for";
 import { API_URL } from "../config";
+import { setConnectionTrouble, troubleOf } from "../connection.ts";
 import { isMessageKey, t } from "../i18n";
 import type { ApiErrorBody } from "./types";
 
@@ -85,6 +86,27 @@ function withCompany(headers: Record<string, string>, method: string, path: stri
   if (company) headers["X-Empresa-Id"] = company;
 }
 
+const online = () => (typeof navigator === "undefined" ? true : navigator.onLine !== false);
+
+/** `fetch`, noting for the connection banner what came back (lib/connection.ts). */
+async function reach(url: URL, init: RequestInit): Promise<Response> {
+  let response: Response;
+  try {
+    response = await fetch(url, init);
+  } catch (cause) {
+    // A request the page itself gave up on says nothing about the server.
+    if (!(cause instanceof DOMException && cause.name === "AbortError")) {
+      setConnectionTrouble(troubleOf(0, false, online()) ?? null);
+    }
+    throw cause;
+  }
+  let explained = false;
+  if (response.status === 503) explained = isErrorBody(await response.clone().json().catch(() => null));
+  const trouble = troubleOf(response.status, explained, online());
+  if (trouble !== undefined) setConnectionTrouble(trouble);
+  return response;
+}
+
 /** Typed fetch wrapper for the Rust API. Never caches: balances must be live. */
 export async function request<T>(path: string, options: RequestOptions = {}): Promise<T> {
   const { method = "GET", body, token, challenge, keepalive, signal, query } = options;
@@ -100,7 +122,7 @@ export async function request<T>(path: string, options: RequestOptions = {}): Pr
 
   let response: Response;
   try {
-    response = await fetch(url, {
+    response = await reach(url, {
       method,
       headers,
       body: body === undefined ? undefined : JSON.stringify(body),
@@ -148,7 +170,7 @@ export async function requestText(
   withCompany(headers, "GET", path, token);
   let response: Response;
   try {
-    response = await fetch(url, { headers, signal, credentials: "include", cache: "no-store" });
+    response = await reach(url, { headers, signal, credentials: "include", cache: "no-store" });
   } catch (cause) {
     if (cause instanceof DOMException && cause.name === "AbortError") throw cause;
     throw new ApiError(0, "RED", t("error.api_unreachable", { url: API_URL }));
@@ -177,6 +199,37 @@ export interface FileResponse {
   digest: string;
 }
 
+/** What a file weighs and, for a PDF, how many pages it has, without downloading it. */
+export interface FileInfo {
+  bytes: number;
+  pages: number | null;
+}
+
+/** A `HEAD` of a download. Null when it cannot be told: the download itself says why. */
+export async function requestFileInfo(
+  path: string,
+  options: Pick<RequestOptions, "token" | "signal">,
+): Promise<FileInfo | null> {
+  const headers: Record<string, string> = {};
+  withSession(headers, options.token);
+  withCompany(headers, "GET", path, options.token);
+  try {
+    const response = await fetch(`${API_URL}${path}`, {
+      method: "HEAD",
+      headers,
+      signal: options.signal,
+      credentials: "include",
+      cache: "no-store",
+    });
+    const bytes = Number(response.headers.get("content-length"));
+    const pages = Number(response.headers.get("x-page-count"));
+    if (!response.ok || !Number.isInteger(bytes) || bytes <= 0) return null;
+    return { bytes, pages: Number.isInteger(pages) && pages > 0 ? pages : null };
+  } catch {
+    return null;
+  }
+}
+
 /**
  * A binary download: the bytes once the API answers 2xx, otherwise the API's
  * error, like `request`. Never cached.
@@ -195,7 +248,7 @@ export async function requestFile(
   withCompany(headers, "GET", path, token);
   let response: Response;
   try {
-    response = await fetch(url, { headers, signal, credentials: "include", cache: "no-store" });
+    response = await reach(url, { headers, signal, credentials: "include", cache: "no-store" });
   } catch (cause) {
     if (cause instanceof DOMException && cause.name === "AbortError") throw cause;
     throw new ApiError(0, "RED", t("error.api_unreachable", { url: API_URL }));

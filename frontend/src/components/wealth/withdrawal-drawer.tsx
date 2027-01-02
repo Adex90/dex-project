@@ -1,5 +1,7 @@
 "use client";
 
+import { dropDraft, keepDraft, readDraft } from "@/lib/drafts";
+import { placeholderRef } from "@/lib/motion";
 import { useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent, type RefObject } from "react";
 import Link from "next/link";
 import {
@@ -26,18 +28,11 @@ import {
   VerificationRow,
   shortWhen,
 } from "@/components/wealth/linked-account-parts";
+import { UnresolvedOperation, useUnresolved } from "@/components/ui/unresolved-operation";
 import { ApiError, describeError } from "@/lib/api/client";
 import { newIdempotencyKey } from "@/lib/api/endpoints";
 import { formatAmount, formatMoney, toUnits } from "@/lib/decimal";
-import {
-  accountLabel,
-  bankName,
-  linkingBlock,
-  linkingBlockMessage,
-  maskedClabe,
-  nextAttemptAt,
-  openVerifications,
-} from "@/lib/linked-accounts";
+import { accountLabel, bankName, linkingBlock, linkingBlockMessage, maskedClabe, nextAttemptAt, openVerifications, groupedClabe } from "@/lib/linked-accounts";
 import { NUMPAD_KEYS, formatAmountInput, pressKey, sanitizeAmount, type NumpadKey } from "@/lib/market";
 import { transfersPath } from "@/lib/transfers";
 import {
@@ -50,7 +45,11 @@ import {
 import type { LinkedAccountsStatus } from "@/store/linked-accounts";
 import type { DecimalString } from "@/types/vault";
 import type { ClabeVerification, LinkedAccount, LinkedAccounts, Withdrawal, WithdrawalRequest } from "@/types/wealth";
+import { closeWithMotion } from "@/lib/motion";
+import { PrintableReceipt } from "@/components/ui/printable-receipt";
+import { formatMexicoCity } from "@/lib/time";
 import { t } from "@/lib/i18n";
+import { useAuthStore } from "@/store/auth";
 
 /*
  * Withdrawal Drawer: the fiat off-ramp, a checkout like the trading one, in
@@ -167,10 +166,13 @@ function WithdrawalDialog({
   const amountHintId = useId();
   const [step, setStep] = useState<Step>("account");
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [amount, setAmount] = useState("");
+  // Survives an idle sign-out (lib/drafts.ts); closing the drawer forgets it.
+  const draftKey = `withdraw:${useAuthStore((s) => s.clientId)}`;
+  const [amount, setAmount] = useState(() => readDraft<string>(draftKey) ?? "");
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [receipt, setReceipt] = useState<Withdrawal | null>(null);
+  const unsettled = useUnresolved<{ body: WithdrawalRequest; account: LinkedAccount }>("withdrawal", "/api/v1/wealth/withdraw");
 
   const accounts = linked?.accounts ?? null;
   // The chosen account, else the first: an account that was unlinked meanwhile is never kept.
@@ -213,8 +215,9 @@ function WithdrawalDialog({
   }, [step]);
 
   /** Closing goes through the dialog, which hands focus back; its "close" event unmounts us. */
+  /** Plays the exit, then closes (not while a request is in flight). */
   function requestClose() {
-    if (!busy) dialogRef.current?.close();
+    if (!busy && dialogRef.current) closeWithMotion(dialogRef.current, () => dialogRef.current?.close());
   }
 
   /** Linked: the withdrawal goes on to the new account. */
@@ -231,6 +234,7 @@ function WithdrawalDialog({
   function editAmount(next: string) {
     if (busy || next === amount) return;
     setAmount(next);
+    keepDraft(draftKey, next);
     setError(null);
   }
 
@@ -265,12 +269,22 @@ function WithdrawalDialog({
     // The same withdrawal retried keeps its key; another account or amount is a new one.
     const signature = withdrawalSignature(selected.id, amount);
     if (attempt.current?.signature !== signature) attempt.current = { signature, key: newIdempotencyKey() };
+    const body = withdrawalRequest(selected.id, amount, attempt.current.key);
+    await send({ body, account: selected });
+  }
+
+  async function send(request: { body: WithdrawalRequest; account: LinkedAccount }) {
+    const summary = `${formatMoney(request.body.amount)} MXN → ${accountLabel(request.account)}`;
     setBusy(true);
     setError(null);
     try {
-      setReceipt(await onConfirm(withdrawalRequest(selected.id, amount, attempt.current.key), selected));
+      const done = await onConfirm(request.body, request.account);
+      unsettled.release();
+      setReceipt(done);
+      dropDraft(draftKey);
       setStep("done");
     } catch (cause) {
+      unsettled.failed(cause, { request, summary });
       setError(cause);
     } finally {
       setBusy(false);
@@ -284,10 +298,13 @@ function WithdrawalDialog({
       ref={dialogRef}
       aria-labelledby={titleId}
       onCancel={(event) => {
-        // Escape: not while a withdrawal is in flight.
-        if (busy) event.preventDefault();
+        event.preventDefault();
+        requestClose();
       }}
-      onClose={onClose}
+      onClose={() => {
+        dropDraft(draftKey);
+        onClose();
+      }}
       onClick={(event) => {
         // A click on the backdrop lands on the dialog element itself.
         if (event.target === dialogRef.current) requestClose();
@@ -296,9 +313,9 @@ function WithdrawalDialog({
         // Phone: a sheet along the bottom edge. Wider: a panel in the middle.
         "inset-0 mx-0 mt-auto mb-0 h-fit max-h-[92dvh] w-full max-w-full overflow-y-auto p-0",
         "border-t border-border bg-surface text-ink sm:m-auto sm:max-w-md sm:border",
-        "backdrop:bg-black/75 backdrop:backdrop-blur-[2px]",
-        "transition duration-200 starting:translate-y-6 starting:opacity-0 motion-reduce:transition-none",
+        "backdrop:bg-black/75",
       )}
+      data-motion="sheet"
       data-testid="withdrawal-drawer"
       data-step={step}
     >
@@ -327,11 +344,26 @@ function WithdrawalDialog({
             <X className="size-4" aria-hidden />
           </button>
         </div>
-        {step === "done" ? null : <Progress step={step === "link" ? "account" : step} />}
+        {step === "done" || unsettled.pending ? null : <Progress step={step === "link" ? "account" : step} />}
       </header>
 
       {step === "done" && receipt ? (
         <Receipt withdrawal={receipt} doneRef={doneRef} onDone={requestClose} />
+      ) : unsettled.pending ? (
+        <UnresolvedOperation
+          summary={unsettled.pending.summary}
+          busy={busy}
+          message={error !== null ? errorMessage(error) : null}
+          onRetry={() => unsettled.pending && void send(unsettled.pending.request)}
+          onStartOver={() => {
+            attempt.current = null;
+            unsettled.release();
+            setAmount("");
+            dropDraft(draftKey);
+            setStep("account");
+            setError(null);
+          }}
+        />
       ) : step === "link" && linked ? (
         // Its own form: never inside the withdrawal's.
         <div className="px-5 pt-5 pb-[calc(1.25rem+env(safe-area-inset-bottom))]" data-testid="withdraw-step-link">
@@ -351,7 +383,7 @@ function WithdrawalDialog({
           {step === "account" || step === "link" ? (
             <div className="px-5 py-5" data-testid="withdraw-step-account">
               {linked === null && linkedStatus === "error" ? (
-                <div role="alert" className="border border-danger/40 bg-danger-soft px-3 py-3 text-sm text-danger">
+                <div role="alert" className="border border-danger bg-danger-soft px-3 py-3 text-sm text-danger">
                   <p>{errorMessage(linkedError)}</p>
                   <button type="button" onClick={onReload} className={cx(QUIET_ACTION, "mt-2 text-xs")}>
                     {t("account.drawer.retry")}
@@ -361,7 +393,7 @@ function WithdrawalDialog({
                 <AccountsSkeleton />
               ) : accounts.length === 0 ? (
                 <div
-                  className="border border-border bg-surface-2 px-4 py-6 text-center"
+                  className="border-y border-rule py-6 text-center"
                   data-testid="withdraw-no-accounts"
                 >
                   <Landmark className="mx-auto size-6 text-muted" aria-hidden />
@@ -480,7 +512,7 @@ function WithdrawalDialog({
                       readOnly={busy}
                       className={cx(
                         AMOUNT_TYPE,
-                        "col-start-1 row-start-1 w-0 min-w-full bg-transparent p-0 text-ink caret-synthetic-yellow outline-none placeholder:text-muted/60",
+                        "col-start-1 row-start-1 w-0 min-w-full bg-transparent p-0 text-ink caret-synthetic-yellow outline-none placeholder:text-muted",
                       )}
                       data-testid="withdraw-amount"
                     />
@@ -557,12 +589,18 @@ function WithdrawalDialog({
                 <span className={AMOUNT_TYPE}>{formatAmount(assessment.amount, 2)}</span>
                 <span className="text-xs font-semibold tracking-[0.16em] text-muted">MXN</span>
               </p>
-              <dl className="mt-6 space-y-2.5 border-y border-border py-4 text-sm" data-testid="withdraw-summary">
+              {/* Everything that is about to happen, open: nothing to unfold before confirming. */}
+              <dl className="mt-6 space-y-2.5 border-y border-rule py-4 text-sm" data-testid="withdraw-summary">
+                <SummaryRow label={t("account.drawer.beneficiary")} value={selected.holder_name} />
                 <SummaryRow label={t("account.drawer.to")} value={accountLabel(selected)} />
-                <SummaryRow label={t("account.drawer.holder")} value={selected.holder_name} />
+                <SummaryRow label={t("account.drawer.bank")} value={bankName(selected)} />
+                <SummaryRow label="CLABE" value={groupedClabe(selected)} mono />
                 <SummaryRow label={t("account.drawer.transfer")} value="SPEI" />
-                <SummaryRow label={t("account.drawer.fee")} value="$0.00" strong />
+                <SummaryRow label={t("account.drawer.amount")} value={formatMoney(assessment.amount)} />
+                <SummaryRow label={t("account.drawer.fee")} value="$0.00" />
+                <SummaryRow label={t("account.drawer.total")} value={formatMoney(assessment.amount)} strong />
                 <SummaryRow label={t("account.drawer.after")} value={formatMoney(assessment.remaining)} testId="withdraw-after" />
+                <SummaryRow label={t("account.drawer.hours")} value={t("account.drawer.spei_hours")} testId="withdraw-hours" />
               </dl>
               <p className="mt-4 text-center text-xs leading-relaxed text-muted">
                 {t("account.drawer.leaves")}
@@ -573,7 +611,7 @@ function WithdrawalDialog({
           {error !== null ? (
             <p
               role="alert"
-              className="mx-5 mt-4 border border-danger/40 bg-danger-soft px-3 py-2.5 text-sm text-danger"
+              className="mx-5 mt-4 border border-danger bg-danger-soft px-3 py-2.5 text-sm text-danger"
             >
               {errorMessage(error)}
             </p>
@@ -650,7 +688,7 @@ function AccountOption({
       className={cx(
         "flex cursor-pointer items-start gap-3.5 border p-4 transition-colors",
         "has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-synthetic-yellow",
-        checked ? "border-synthetic-yellow bg-synthetic-yellow/[0.05]" : "border-border hover:border-border-strong",
+        checked ? "border-synthetic-yellow bg-surface-2" : "border-border hover:border-border-strong",
       )}
       data-testid="withdraw-account"
       data-checked={checked}
@@ -713,9 +751,9 @@ function LinkingBlockNote({ linked }: { linked: LinkedAccounts }) {
 
 function AccountsSkeleton() {
   return (
-    <div role="status">
+    <div role="status" aria-busy="true">
       <span className="sr-only">{t("account.drawer.loading")}</span>
-      <div aria-hidden className="flex items-start gap-3.5 border border-border p-4 motion-safe:animate-pulse">
+      <div ref={placeholderRef} aria-hidden className="flex items-start gap-3.5 border border-border p-4 skeleton">
         <div className="size-10 bg-surface-2" />
         <div className="flex-1 space-y-2">
           <div className="h-4 w-40 bg-surface-2" />
@@ -779,35 +817,44 @@ function Receipt({
       data-testid="withdraw-receipt"
       data-status={status}
     >
-      <span
-        aria-hidden
-        className={cx(
-          "mx-auto grid size-12 place-items-center",
-          status === "settled"
-            ? "bg-synthetic-yellow text-black"
-            : status === "processing"
-              ? "border border-synthetic-yellow/60 text-synthetic-yellow"
-              : "border border-border-strong text-muted",
-        )}
-      >
-        {status === "settled" ? (
-          <Check className="size-6" strokeWidth={2.5} />
-        ) : status === "processing" ? (
-          <Clock className="size-6" />
-        ) : (
-          <Undo2 className="size-6" />
-        )}
-      </span>
+      {status === "settled" ? (
+        <Check className="mx-auto size-8 text-verified" strokeWidth={2.5} aria-hidden />
+      ) : status === "processing" ? (
+        <Clock className="mx-auto size-8 text-ink-2" aria-hidden />
+      ) : (
+        <Undo2 className="mx-auto size-8 text-muted" aria-hidden />
+      )}
       <p role="status" className="mt-4 text-lg font-semibold tracking-tight">
         {receiptTitle(withdrawal)}
       </p>
       <p className="mt-1 text-sm text-muted">{sentence}</p>
-      <dl className="mt-6 space-y-2.5 border-y border-border py-4 text-left text-sm">
-        <SummaryRow label={t("account.drawer.amount")} value={formatMoney(amount)} strong />
+      <dl className="mt-6 space-y-2.5 border-y border-rule py-4 text-left text-sm">
+        <SummaryRow label={t("account.drawer.amount")} value={formatMoney(amount)} />
+        <SummaryRow label={t("account.drawer.fee")} value="$0.00" />
+        <SummaryRow label={t("account.drawer.total")} value={formatMoney(amount)} strong />
+        <SummaryRow label={t("account.drawer.beneficiary")} value={linked_account.holder_name} />
         <SummaryRow label={t("account.drawer.to")} value={to} />
+        <SummaryRow label="CLABE" value={groupedClabe(linked_account)} mono />
+        <SummaryRow label={t("account.drawer.requested")} value={formatMexicoCity(Date.parse(withdrawal.requested_at), "datetime")} />
         <SummaryRow label={t("account.drawer.status")} value={STATUS_LABELS[status]} testId="withdraw-status" />
         <SummaryRow label={t("account.drawer.key")} value={withdrawal.tracking_key} mono testId="withdraw-tracking-key" />
       </dl>
+      <div className="mt-4">
+        <PrintableReceipt
+          title={t("account.drawer.receipt_title")}
+          rows={[
+            [t("account.drawer.amount"), formatMoney(amount)],
+            [t("account.drawer.fee"), "$0.00"],
+            [t("account.drawer.total"), formatMoney(amount)],
+            [t("account.drawer.beneficiary"), linked_account.holder_name],
+            [t("account.drawer.to"), to],
+            ["CLABE", groupedClabe(linked_account)],
+            [t("account.drawer.requested"), formatMexicoCity(Date.parse(withdrawal.requested_at), "datetime")],
+            [t("account.drawer.status"), STATUS_LABELS[status]],
+            [t("account.drawer.key"), withdrawal.tracking_key],
+          ]}
+        />
+      </div>
       <p className="mt-4 text-xs leading-relaxed text-muted">
         {status === "processing"
           ? t("account.drawer.find")

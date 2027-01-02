@@ -1,4 +1,5 @@
 export const SECURITY = {
+  "security.loading": { en: "Loading your security settings…", es: "Cargando tu configuración de seguridad…" },
   "security.your_security_settings_could_not_be": { en: "Your security settings could not be read. Please try again.", es: "No se pudo leer tu configuración de seguridad. Inténtalo de nuevo." },
   "security.had_already_signed_out": { en: "{device} had already signed out.", es: "{device} ya había cerrado sesión." },
   "security.change_your_password": { en: "Change your password", es: "Cambiar tu contraseña" },
@@ -55,6 +56,12 @@ export const SECURITY = {
   "security.remove_2": { en: "Remove", es: "Quitar" },
   "security.confirm_removing": { en: "Confirm removing {name}", es: "Confirmar que se quita {name}" },
   "security.remove_it_stops_signing_in_and": { en: "Remove “{name}”? It stops signing in and approving withdrawals at once, on every device.", es: "¿Quitar “{name}”? Deja de servir de inmediato para iniciar sesión y aprobar retiros, en todos los dispositivos." },
+  "security.data.title": { en: "Your data and your account", es: "Tus datos y tu cuenta" },
+  "security.data.rights": { en: "To access, correct, cancel or object to the use of your personal data (ARCO rights), to get a copy of it, or to change your email address, write to {contact}.", es: "Para acceder, rectificar, cancelar u oponerte al uso de tus datos personales (derechos ARCO), obtener una copia o cambiar tu correo, escribe a {contact}." },
+  "security.data.close_title": { en: "Closing your account", es: "Cerrar tu cuenta" },
+  "security.data.close_body": { en: "First bring your cash balances (pesos, and dollars if you have any) and your gold to zero: sell the gold, convert any dollars to pesos and withdraw the cash. Then ask {contact} to close it. There is no self-service closure yet.", es: "Primero deja en cero tus saldos en efectivo (pesos y, si tienes, dólares) y tu oro: vende el oro, convierte a pesos los dólares que tengas y retira el efectivo. Después pide el cierre a {contact}. Todavía no es posible cerrarla desde la aplicación." },
+  "security.only_second_factor": { en: "This is your only second factor. Without it, your password alone opens the account. To keep two, add another passkey or turn on two-step verification first.", es: "Este es tu único segundo factor. Sin él, tu contraseña basta para abrir la cuenta. Para conservar dos, primero agrega otra llave de acceso o activa la verificación en dos pasos." },
+  "security.only_password_accepted": { en: "Remove it anyway: my account will be protected by my password alone.", es: "Quitarla de todos modos: mi cuenta quedará protegida solo con mi contraseña." },
   "security.remove_passkey": { en: "Remove passkey", es: "Quitar llave de acceso" },
   "security.keep_it": { en: "Keep it", es: "Conservarla" },
   "security.password_changed_no_other_device_was": { en: "Password changed. No other device was signed in.", es: "Contraseña cambiada. No había sesión en ningún otro dispositivo." },

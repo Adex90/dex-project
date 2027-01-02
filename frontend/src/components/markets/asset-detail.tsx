@@ -1,5 +1,6 @@
 "use client";
 
+import { placeholderRef } from "@/lib/motion";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
 import { ArrowDownRight, ArrowUpRight, Minus, type LucideIcon } from "lucide-react";
 
@@ -127,7 +128,7 @@ export function AssetDetail({
       <section className="border border-border bg-surface p-5 sm:p-7">
         <header>
           <div className="flex flex-wrap items-center gap-x-3 gap-y-2">
-            <span className="inline-flex h-8 items-center border border-synthetic-yellow/60 bg-synthetic-yellow/10 px-2.5 font-mono text-sm font-bold tracking-wider text-synthetic-yellow">
+            <span className="inline-flex h-8 items-center border border-control bg-surface-2 px-2.5 font-mono text-sm font-bold tracking-wider text-synthetic-yellow">
               {asset.ticker}
             </span>
             <span className="text-[11px] font-semibold tracking-[0.2em] text-muted uppercase">
@@ -135,10 +136,7 @@ export function AssetDetail({
             </span>
             {live ? (
               <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold tracking-[0.2em] text-muted uppercase">
-                <span className="relative flex size-2" aria-hidden>
-                  <span className="absolute inline-flex size-full rounded-full bg-synthetic-yellow opacity-60 motion-safe:animate-ping" />
-                  <span className="relative inline-flex size-2 rounded-full bg-synthetic-yellow" />
-                </span>
+                <span className="inline-flex size-2 rounded-full bg-verified" aria-hidden />
                 Live
               </span>
             ) : null}
@@ -164,7 +162,7 @@ export function AssetDetail({
               {headline.negative ? "−" : null}
               <span className="mr-[0.06em] text-[0.5em] font-medium text-synthetic-yellow">$</span>
               {headline.integer}
-              <span className="text-[0.5em] text-muted">.{headline.fraction}</span>
+              <span>.{headline.fraction}</span>
             </p>
             {focus ? (
               <p className="mt-2 text-sm text-muted tabular-nums" data-testid="asset-focus-date">
@@ -256,7 +254,7 @@ export function AssetDetail({
         bottom on desktop. It spans the content column edge to edge.
       */}
       <div
-        className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-20 -mx-4 mt-6 border-t border-border bg-bg/95 px-4 py-3 backdrop-blur-md sm:-mx-6 sm:px-6 lg:bottom-0"
+        className="sticky bottom-[calc(4rem+env(safe-area-inset-bottom))] z-20 -mx-4 mt-6 border-t border-border bg-bg px-4 py-3 sm:-mx-6 sm:px-6 lg:bottom-0"
         data-testid="asset-actions"
       >
         <div className="grid grid-cols-2 gap-3">
@@ -272,7 +270,7 @@ export function AssetDetail({
                   : `You don't hold any ${asset.ticker}.`
             }
             className={cx(
-              "h-14 border border-border-strong bg-surface-2 text-base font-bold tracking-[0.24em] text-white uppercase transition-colors sm:h-16",
+              "h-14 border border-border-strong bg-surface-2 text-base font-bold tracking-[0.24em] text-ink uppercase transition-colors sm:h-16",
               "hover:bg-surface-hover focus-visible:ring-2 focus-visible:ring-synthetic-yellow focus-visible:ring-offset-2 focus-visible:ring-offset-bg focus-visible:outline-none",
               "disabled:cursor-not-allowed disabled:opacity-40",
             )}
@@ -366,9 +364,9 @@ function usePriceTick(price: DecimalString): "up" | "down" | null {
 /** Placeholder with the same footprint, while the quote or the vault loads. */
 export function AssetDetailSkeleton({ className }: { className?: string }) {
   return (
-    <div className={className} role="status" data-testid="asset-detail-skeleton">
+    <div className={className} role="status" aria-busy="true" data-testid="asset-detail-skeleton">
       <span className="sr-only">Loading the asset…</span>
-      <div aria-hidden className="motion-safe:animate-pulse">
+      <div ref={placeholderRef} aria-hidden className="skeleton">
         <div className="border border-border bg-surface p-5 sm:p-7">
           <div className="flex items-center gap-3">
             <div className="h-8 w-16 bg-surface-2" />

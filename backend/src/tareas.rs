@@ -246,7 +246,7 @@ pub fn lanzar(estado: AppState) {
 /// inventario de lingotes en custodia (0036), desde el último publicado.
 async fn corte_si_hay_cambios(e: &AppState) -> crate::AppResult<()> {
     let ultimo = reserva::ultimo_corte(&e.pool).await?;
-    let actual = reserva::estado_actual(&e.pool, true).await?;
+    let actual = reserva::estado_actual(&e.pool, true, e.config.modo_demo).await?;
     let hay_cambios = ultimo.map_or(true, |c| {
         c.secuencia_ledger != actual.ledger.ultima_secuencia
             || c.oro.as_ref().map(|o| (o.secuencia_ledger, o.hash_inventario.as_str()))

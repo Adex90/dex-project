@@ -1,5 +1,6 @@
 "use client";
 
+import { ActionButton } from "@/components/admin/stale";
 import { useState, type FormEvent } from "react";
 
 import { Dialog } from "@/components/admin/aml/dialog";
@@ -121,9 +122,9 @@ export function CustodyCheckDialog({
             <Button variant="secondary" size="sm" onClick={onClose} disabled={busy}>
               {t("ops.cancel")}
             </Button>
-            <Button size="sm" type="submit" form="gold-check" loading={busy} data-testid="ops-gold-submit">
+            <ActionButton size="sm" type="submit" form="gold-check" loading={busy} data-testid="ops-gold-submit">
               {t("ops.run_the_check")}
-            </Button>
+            </ActionButton>
           </>
         )
       }
@@ -151,7 +152,7 @@ export function CustodyCheckDialog({
                 {t("ops.attach_this_to_the_ticket_for")}
               </p>
               <pre
-                className="max-h-64 overflow-auto border border-border bg-surface-2 p-3 font-mono text-xs text-ink"
+                className="max-h-64 overflow-auto bg-surface-2 p-3 font-mono text-xs text-ink"
                 tabIndex={0}
                 aria-label={t("ops.statement")}
                 data-testid="ops-gold-statement"
@@ -167,7 +168,7 @@ export function CustodyCheckDialog({
       ) : (
         <form id="gold-check" onSubmit={(e) => void submit(e)} className="space-y-4 px-5 py-4" noValidate>
           {check.kind === "withdrawal" ? (
-            <ul className="divide-y divide-border border border-border text-[13px]">
+            <ul className="divide-y divide-rule border-y border-rule text-[13px]">
               {check.bars.map((b) => (
                 <li key={b.id} className="flex justify-between gap-4 px-3 py-2">
                   <span>

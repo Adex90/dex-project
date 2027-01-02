@@ -1,5 +1,6 @@
 "use client";
 
+import { placeholderRef } from "@/lib/motion";
 import type { MouseEvent, ReactNode } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -21,7 +22,7 @@ import { signedPercent, type Trend } from "@/lib/vault";
  */
 
 /** The card around a table: charcoal with a hairline border (square: the radius tokens are 0). */
-export const TABLE_CARD = "rounded-2xl border border-border bg-surface";
+export const TABLE_CARD = "border border-border bg-surface";
 
 /** A row that opens an asset's page. */
 export const ROW = "group cursor-pointer transition-colors focus-within:bg-surface-2 hover:bg-surface-2";
@@ -56,10 +57,10 @@ export function TickerChip({ ticker }: { ticker: string }) {
   return (
     <span
       className={cx(
-        "inline-flex h-7 min-w-14 shrink-0 items-center justify-center rounded-md border border-border bg-bg px-2",
+        "inline-flex h-7 min-w-14 shrink-0 items-center justify-center border border-border bg-bg px-2",
         "font-mono text-xs font-semibold tracking-wide text-ink transition-colors",
-        "group-focus-within:border-synthetic-yellow/50 group-focus-within:text-synthetic-yellow",
-        "group-hover:border-synthetic-yellow/50 group-hover:text-synthetic-yellow",
+        "group-focus-within:border-control group-focus-within:text-synthetic-yellow",
+        "group-hover:border-control group-hover:text-synthetic-yellow",
       )}
     >
       {ticker}
@@ -109,14 +110,14 @@ export function DailyChange({ pct, suffix, className }: { pct: string; suffix: s
 /** Placeholder with a table card's footprint, for while it loads. */
 export function AssetTableSkeleton({ label, className, rows = 3 }: { label: string; className?: string; rows?: number }) {
   return (
-    <div className={cx(TABLE_CARD, className)} role="status">
+    <div className={cx(TABLE_CARD, className)} role="status" aria-busy="true">
       <span className="sr-only">{label}</span>
-      <div aria-hidden className="motion-safe:animate-pulse">
+      <div ref={placeholderRef} aria-hidden className="skeleton">
         <div className="flex items-center gap-3 border-b border-border px-5 py-4 sm:px-6">
-          <div className="size-10 rounded-xl bg-surface-2" />
+          <div className="size-10 bg-surface-2" />
           <div className="space-y-2">
-            <div className="h-4 w-20 rounded-sm bg-surface-2" />
-            <div className="h-3 w-28 rounded-sm bg-surface-2" />
+            <div className="h-4 w-20 bg-surface-2" />
+            <div className="h-3 w-28 bg-surface-2" />
           </div>
         </div>
         {Array.from({ length: rows }, (_, i) => (
@@ -125,10 +126,10 @@ export function AssetTableSkeleton({ label, className, rows = 3 }: { label: stri
             className="flex items-center justify-between gap-4 border-b border-border px-5 py-4 last:border-b-0 sm:px-6"
           >
             <div className="flex items-center gap-3">
-              <div className="h-7 w-14 rounded-md bg-surface-2" />
-              <div className="h-4 w-32 rounded-sm bg-surface-2" />
+              <div className="h-7 w-14 bg-surface-2" />
+              <div className="h-4 w-32 bg-surface-2" />
             </div>
-            <div className="h-4 w-20 rounded-sm bg-surface-2" />
+            <div className="h-4 w-20 bg-surface-2" />
           </div>
         ))}
       </div>

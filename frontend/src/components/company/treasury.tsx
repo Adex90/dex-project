@@ -2,10 +2,10 @@
 
 import { useState, type FormEvent, type ReactNode } from "react";
 import Link from "next/link";
-import { Building2, Check, History, ListChecks, Lock, MailPlus, UserRoundCheck, UserRoundX, Users } from "lucide-react";
+import { Building2, History, Lock, MailPlus, UserRoundCheck, UserRoundX } from "lucide-react";
 
 import { useStepUp } from "@/components/security/step-up-provider";
-import { formatDateTime } from "@/components/ui/data";
+import { DataTable, formatDateTime } from "@/components/ui/data";
 import { Alert, Badge, Button, Input, cx, type Tone } from "@/components/ui/primitives";
 import { ONBOARDING_PATH } from "@/hooks/use-client-home";
 import { ApiError, describeError } from "@/lib/api/client";
@@ -35,7 +35,9 @@ import {
   splitRoles,
   treasuryProblem,
 } from "@/lib/company";
+import { formatMoney } from "@/lib/decimal";
 import { t } from "@/lib/i18n";
+import { isOne } from "@/lib/i18n/format";
 import { tx } from "@/lib/i18n/rich";
 
 /*
@@ -114,15 +116,12 @@ function roleDates(role: Pick<PapelEnEmpresa, "estado" | "otorgado_en" | "respon
   return parts.join(" · ");
 }
 
-function SectionHeader({ icon, title, id, aside }: { icon: ReactNode; title: string; id: string; aside?: ReactNode }) {
+function SectionHeader({ title, id, aside }: { title: string; id: string; aside?: ReactNode }) {
   return (
     <header className="flex flex-wrap items-center justify-between gap-3 border-b border-border px-4 py-3 sm:px-5">
-      <div className="flex items-center gap-2">
-        <span className="text-synthetic-yellow">{icon}</span>
-        <h3 id={id} className="text-sm font-semibold text-ink">
-          {title}
-        </h3>
-      </div>
+      <h3 id={id} className="text-sm font-semibold text-ink">
+        {title}
+      </h3>
       {aside}
     </header>
   );
@@ -236,7 +235,7 @@ export function TreasuryUsers({
 
       {company ? (
         <dl
-          className="grid grid-cols-1 gap-px bg-border ring-1 ring-border sm:grid-cols-3"
+          className="grid grid-cols-1 gap-px border-y border-rule bg-rule sm:grid-cols-3"
           data-testid="treasury-company"
           data-status={company.estado}
         >
@@ -276,19 +275,18 @@ export function TreasuryUsers({
       <div className="grid grid-cols-1 items-start gap-6 xl:grid-cols-3">
         <section
           aria-labelledby="treasury-roles-title"
-          className="min-w-0 border border-border bg-surface xl:col-span-2"
+          className="min-w-0 bg-surface xl:col-span-2"
           data-testid="treasury-roles"
         >
           <SectionHeader
-            icon={<Users className="size-4" aria-hidden />}
             title={t("treasury.people_and_roles")}
             id="treasury-roles-title"
-            aside={<span className="text-xs text-muted tabular-nums">{tx("treasury.current", { length: current.length })}</span>}
+            aside={<span className="text-xs text-muted tabular-nums">{isOne(current.length) ? t("treasury.one_current") : tx("treasury.current", { length: current.length })}</span>}
           />
           {current.length === 0 ? (
             <p className="px-4 py-8 text-center text-sm text-muted sm:px-5">{t("treasury.no_one_has_a_role_yet")}</p>
           ) : (
-            <ul className="divide-y divide-border">
+            <ul className="divide-y divide-rule">
               {current.map((role) => (
                 <li
                   key={role.id}
@@ -371,11 +369,10 @@ export function TreasuryUsers({
         {canAdminister ? (
         <section
           aria-labelledby="treasury-invite-title"
-          className="min-w-0 border border-border bg-surface"
+          className="min-w-0 bg-surface"
           data-testid="treasury-invite"
         >
           <SectionHeader
-            icon={<MailPlus className="size-4" aria-hidden />}
             title={t("treasury.invite_someone")}
             id="treasury-invite-title"
           />
@@ -410,7 +407,7 @@ export function TreasuryUsers({
                   className={cx(
                     "flex cursor-pointer gap-3 border px-3 py-2.5 transition has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-synthetic-yellow",
                     rol === value
-                      ? "border-synthetic-yellow bg-synthetic-yellow/10"
+                      ? "border-synthetic-yellow bg-surface-2"
                       : "border-border hover:bg-surface-2",
                     !verified && "cursor-not-allowed opacity-60",
                   )}
@@ -473,7 +470,7 @@ export function TreasuryUsers({
           </form>
         </section>
         ) : (
-          <p className="border border-border bg-surface px-4 py-5 text-xs leading-relaxed text-muted sm:px-5" data-testid="treasury-read-only">
+          <p className="bg-surface px-4 py-5 text-xs leading-relaxed text-muted sm:px-5" data-testid="treasury-read-only">
             {t("treasury.your_role_does_not_change_who")}
           </p>
         )}
@@ -485,33 +482,44 @@ export function TreasuryUsers({
 /** What each person did for the company from their own sign-in (GET /empresa/operaciones). */
 export function DelegatedActivity({ operations }: { operations: readonly OperacionDelegada[] }) {
   return (
-    <section aria-labelledby="delegated-activity-title" className="border border-border bg-surface" data-testid="delegated-activity">
+    <section aria-labelledby="delegated-activity-title" className="min-w-0 bg-surface" data-testid="delegated-activity">
       <SectionHeader
-        icon={<ListChecks className="size-4" aria-hidden />}
         title={t("treasury.delegated_activity")}
         id="delegated-activity-title"
-        aside={<span className="text-xs text-muted tabular-nums">{tx("treasury.recent", { length: operations.length })}</span>}
+        aside={<span className="text-xs text-muted tabular-nums">{isOne(operations.length) ? t("treasury.one_recent") : tx("treasury.recent", { length: operations.length })}</span>}
       />
-      {operations.length === 0 ? (
-        <p className="px-4 py-8 text-center text-sm text-muted sm:px-5">{t("treasury.no_one_has_acted_for_the")}</p>
-      ) : (
-        <ul className="divide-y divide-border">
-          {operations.map((o) => (
-            <li key={o.id} className="flex flex-wrap items-start justify-between gap-3 px-4 py-3 text-sm sm:px-5" data-testid="delegated-operation">
-              <div className="min-w-0 space-y-0.5">
-                <p className="font-medium text-ink">{actionLabel(o.accion)}</p>
-                <p className="truncate text-xs text-muted">
-                  {o.persona_nombre || o.persona_email} · {formatDateTime(o.creado_en)}
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                {o.monto_mxn ? <span className="text-xs text-ink-2 tabular-nums">{tx("treasury.mxn", { monto_mxn: o.monto_mxn })}</span> : null}
-                <RoleBadge rol={o.rol} />
-              </div>
-            </li>
-          ))}
-        </ul>
-      )}
+      <DataTable
+        caption={t("treasury.delegated_activity")}
+        rows={operations}
+        rowKey={(o) => String(o.id)}
+        rowProps={() => ({ "data-testid": "delegated-operation" })}
+        minWidth="40rem"
+        empty={<p className="px-4 py-8 text-center text-sm text-muted sm:px-5">{t("treasury.no_one_has_acted_for_the")}</p>}
+        columns={[
+          { key: "date", header: t("account.ledger.date"), width: "12rem", cell: (o) => <span className="tabular-nums">{formatDateTime(o.creado_en)}</span> },
+          {
+            key: "concept",
+            header: t("account.ledger.concept"),
+            stack: "primary",
+            cell: (o) => (
+              <span className="block min-w-0">
+                <span className="block font-medium text-ink">{actionLabel(o.accion)}</span>
+                <span className="block truncate text-xs text-muted">{o.persona_nombre || o.persona_email}</span>
+              </span>
+            ),
+          },
+          {
+            key: "amount",
+            header: t("account.ledger.amount"),
+            unit: "MXN",
+            width: "10rem",
+            numeric: true,
+            stack: "amount",
+            cell: (o) => (o.monto_mxn ? <span className="font-semibold text-ink">{formatMoney(o.monto_mxn)}</span> : null),
+          },
+          { key: "role", header: t("treasury.role"), width: "11rem", cell: (o) => <RoleBadge rol={o.rol} /> },
+        ]}
+      />
     </section>
   );
 }
@@ -578,7 +586,7 @@ export function CompanyRoles({
         <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">{t("treasury.business_treasury")}</p>
         <h2 className="text-2xl font-semibold tracking-tight text-ink">{t("treasury.company_roles")}</h2>
         <p className="max-w-2xl text-sm text-muted">
-          {tx("treasury.companies_that_invited_you_to_take", { email: <span className="break-all text-ink-2">{client.email}</span> })}
+          {tx("treasury.companies_that_invited_you_to_take", { email: <span className="inline-block max-w-full [overflow-wrap:anywhere] text-ink-2">{client.email}</span> })}
         </p>
       </div>
 
@@ -586,11 +594,10 @@ export function CompanyRoles({
 
       <section
         aria-labelledby="company-invitations-title"
-        className="border border-border bg-surface"
+        className="min-w-0 bg-surface"
         data-testid="company-invitations"
       >
         <SectionHeader
-          icon={<MailPlus className="size-4" aria-hidden />}
           title={t("treasury.invitations")}
           id="company-invitations-title"
           aside={<span className="text-xs text-muted tabular-nums">{tx("treasury.waiting", { length: invitations.length })}</span>}
@@ -598,7 +605,7 @@ export function CompanyRoles({
         {invitations.length === 0 ? (
           <p className="px-4 py-8 text-center text-sm text-muted sm:px-5">{t("treasury.no_invitations_are_waiting_for_you")}</p>
         ) : (
-          <ul className="divide-y divide-border">
+          <ul className="divide-y divide-rule">
             {invitations.map((role) => (
               <li
                 key={role.id}
@@ -691,14 +698,14 @@ export function CompanyRoles({
 
       <section
         aria-labelledby="company-active-title"
-        className="border border-border bg-surface"
+        className="min-w-0 bg-surface"
         data-testid="company-active-roles"
       >
-        <SectionHeader icon={<Check className="size-4" aria-hidden />} title={t("treasury.your_roles")} id="company-active-title" />
+        <SectionHeader title={t("treasury.your_roles")} id="company-active-title" />
         {active.length === 0 ? (
           <p className="px-4 py-8 text-center text-sm text-muted sm:px-5">{t("treasury.you_hold_no_role_in_a")}</p>
         ) : (
-          <ul className="divide-y divide-border">
+          <ul className="divide-y divide-rule">
             {active.map((role) => (
               <li
                 key={role.id}
@@ -756,7 +763,7 @@ function RoleHistory({
         <History className="size-3.5" aria-hidden />
         {tx("treasury.history", { length: roles.length })}
       </summary>
-      <ul className="divide-y divide-border border-t border-border">
+      <ul className="divide-y divide-rule border-t border-rule">
         {roles.map((r) => (
           <li key={r.id} className="flex flex-wrap items-start justify-between gap-3 px-4 py-3 sm:px-5">
             <div className="min-w-0 space-y-0.5">

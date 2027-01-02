@@ -58,7 +58,7 @@ export function WatchlistSection({ className }: { className?: string }) {
         <div className="flex min-w-0 items-center gap-3">
           <span
             aria-hidden
-            className="grid size-10 shrink-0 place-items-center rounded-xl bg-synthetic-yellow/10 text-synthetic-yellow ring-1 ring-synthetic-yellow/25"
+            className="grid shrink-0 place-items-center text-ink"
           >
             <Star className="size-[18px] fill-current" strokeWidth={1.5} />
           </span>

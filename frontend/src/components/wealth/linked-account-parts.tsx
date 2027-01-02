@@ -14,7 +14,7 @@ import {
 } from "@/lib/linked-accounts";
 import type { ClabeVerification, ClabeVerificationStatus } from "@/types/wealth";
 import { t } from "@/lib/i18n";
-import { dateFormat } from "@/lib/i18n/format";
+import { formatMexicoCity } from "@/lib/time";
 
 /*
  * The pieces the Account page's linked-accounts section and the Withdrawal
@@ -23,9 +23,9 @@ import { dateFormat } from "@/lib/i18n/format";
  */
 
 const TONES: Record<VerificationTone, string> = {
-  progress: "border-synthetic-yellow/50 bg-synthetic-yellow/10 text-synthetic-yellow",
-  success: "border-verified/40 bg-verified-soft text-verified",
-  danger: "border-danger/40 bg-danger-soft text-danger",
+  progress: "border-control bg-surface-2 text-synthetic-yellow",
+  success: "border-verified bg-verified-soft text-verified",
+  danger: "border-danger bg-danger-soft text-danger",
   muted: "border-border-strong bg-surface-2 text-muted",
 };
 
@@ -42,7 +42,7 @@ export function VerificationBadge({ status }: { status: ClabeVerificationStatus 
       data-status={status}
     >
       {tone === "progress" ? (
-        <span aria-hidden className="size-1.5 bg-synthetic-yellow motion-safe:animate-pulse" />
+        <span aria-hidden className="size-1.5 bg-action" />
       ) : null}
       {VERIFICATION_LABELS[status]}
     </span>
@@ -71,32 +71,16 @@ export function DemoTag() {
   );
 }
 
-/** The bank's square mark: gold, or grey for an account that was not linked. */
+/** The bank's mark: ink, or grey for an account that was not linked. */
 export function BankMark({ muted = false }: { muted?: boolean }) {
   return (
-    <span
-      aria-hidden
-      className={cx(
-        "grid size-10 shrink-0 place-items-center border border-border bg-surface-2",
-        muted ? "text-muted" : "text-synthetic-yellow",
-      )}
-    >
-      <Landmark className="size-5" />
-    </span>
+    <Landmark aria-hidden className={cx("mt-0.5 size-5 shrink-0", muted ? "text-muted" : "text-ink")} />
   );
 }
 
-const SHORT_DATE = dateFormat({
-  month: "short",
-  day: "numeric",
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23",
-});
-
-/** "Dec 8, 14:05", in the reader's time zone. */
+/** "8 dic, 08:05", in Mexico City. */
 export function shortWhen(iso: string): string {
-  return SHORT_DATE.format(new Date(iso));
+  return formatMexicoCity(iso, "short");
 }
 
 /** One verification as a row: the bank, the CLABE's ending, the status and what it means. */
@@ -158,7 +142,7 @@ export function VerificationProgress({ status }: { status: ClabeVerificationStat
               className={cx(
                 "block h-0.5",
                 state === "done" && (status === "verified" ? "bg-verified" : "bg-synthetic-yellow"),
-                state === "current" && "bg-synthetic-yellow/60 motion-safe:animate-pulse",
+                state === "current" && "bg-control",
                 state === "stopped" && "bg-danger",
                 state === "todo" && "bg-surface-2",
               )}

@@ -99,6 +99,11 @@ pub enum ChainError {
         estimate: u64,
         cap: u64,
     },
+    /// The relayer cannot pay what the push may cost: no node would take it.
+    NoGas {
+        balance: U256,
+        needed: U256,
+    },
 }
 
 impl fmt::Display for ChainError {
@@ -111,6 +116,9 @@ impl fmt::Display for ChainError {
             }
             Self::FeesAboveCap { max_fee, cap } => write!(f, "max fee {max_fee} wei/gas above the cap {cap}"),
             Self::GasAboveCap { estimate, cap } => write!(f, "gas estimate {estimate} above the cap {cap}"),
+            Self::NoGas { balance, needed } => {
+                write!(f, "no gas: the relayer holds {balance} wei, and a push may cost {needed}")
+            }
         }
     }
 }
@@ -296,6 +304,12 @@ impl RpcFeed {
             return Err(ChainError::GasAboveCap { estimate, cap: self.caps.gas_limit });
         }
         let gas = (estimate.saturating_mul(6) / 5).min(self.caps.gas_limit);
+        // The node estimates a push that nobody can pay, too, so ask before the vault signs it. The vault gives a number of
+        // signatures an hour: a relayer without gas would use them up, and have none when somebody sends it some.
+        let (balance, needed) = (self.balance().await?, U256::from(gas) * U256::from(max_fee));
+        if balance < needed {
+            return Err(ChainError::NoGas { balance, needed });
+        }
         let pending =
             call.gas(gas).max_fee_per_gas(max_fee).max_priority_fee_per_gas(priority).send().await.map_err(revert)?;
         let receipt = pending.with_timeout(Some(self.receipt_timeout)).get_receipt().await.map_err(rpc)?;

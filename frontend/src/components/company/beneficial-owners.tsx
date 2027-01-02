@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState, type FormEvent } from "react";
-import { Plus, ShieldCheck, UserMinus } from "lucide-react";
+import { Plus, UserMinus } from "lucide-react";
 
 import { useStepUp } from "@/components/security/step-up-provider";
 import { formatDateTime } from "@/components/ui/data";
@@ -102,7 +102,7 @@ export function BeneficialOwners({
         {loadError}
       </Alert>
     ) : (
-      <Skeleton className="h-48" />
+      <div aria-busy="true"><Skeleton className="h-48" /></div>
     );
   }
 
@@ -166,8 +166,6 @@ export function BeneficialOwners({
   return (
     <Card data-testid="beneficial-owners">
       <CardHeader
-        icon={<ShieldCheck className="size-4" aria-hidden />}
-        eyebrow={t("owners.beneficiarios_controladores")}
         title={t("owners.beneficial_owners")}
         action={
           // Badge renders no extra props: the test id goes on a wrapper.
@@ -222,7 +220,7 @@ export function BeneficialOwners({
                   ) : null}
                 </div>
                 {removing === owner.id ? (
-                  <div className="space-y-2 border border-border bg-surface-2 p-3">
+                  <div className="space-y-2 border-t border-rule py-3">
                     <Field label={t("owners.why_they_no_longer_qualify")} htmlFor={`baja-${owner.id}`} error={rowError}>
                       <Input
                         id={`baja-${owner.id}`}

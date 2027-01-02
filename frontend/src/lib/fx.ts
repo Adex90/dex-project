@@ -17,6 +17,7 @@
  */
 
 import { fromUnits, toUnits } from "./decimal.ts";
+import { t } from "./i18n/index.ts";
 import {
   FX_CURRENCIES,
   FX_DIRECTIONS,
@@ -204,17 +205,17 @@ export function previewConversion(
   available: string,
 ): FxPreviewResult {
   const typed = amount.trim();
-  if (typed === "") return { ok: false, error: "Enter an amount." };
-  if (!/^\d{1,12}(\.\d{0,2})?$/.test(typed)) return { ok: false, error: "Use digits and at most two decimals." };
+  if (typed === "") return { ok: false, error: t("fx.enter_amount") };
+  if (!/^\d{1,12}(\.\d{0,2})?$/.test(typed)) return { ok: false, error: t("fx.two_decimals") };
   const sold = cents(typed.endsWith(".") ? typed.slice(0, -1) : typed);
   const mid = rateSteps(quote.mid);
   const bid = rateSteps(quote.bid);
   const ask = rateSteps(quote.ask);
-  if (sold === null || mid === null || bid === null || ask === null) return { ok: false, error: "Enter an amount." };
-  if (sold <= 0n) return { ok: false, error: "The amount must be greater than zero." };
-  if (sold > MAX_CENTS) return { ok: false, error: "That is more than a conversion allows." };
+  if (sold === null || mid === null || bid === null || ask === null) return { ok: false, error: t("fx.enter_amount") };
+  if (sold <= 0n) return { ok: false, error: t("fx.above_zero") };
+  if (sold > MAX_CENTS) return { ok: false, error: t("fx.too_much") };
   if (sold * PER_CENT > toUnits(available)) {
-    return { ok: false, error: `That is more than your available ${sells(direction)}.` };
+    return { ok: false, error: t("fx.more_than_available", { currency: sells(direction) }) };
   }
   let mxn: bigint;
   let usd: bigint;
@@ -232,7 +233,7 @@ export function previewConversion(
     rate = bid;
   }
   const received = direction === "MXN_TO_USD" ? usd : mxn;
-  if (received <= 0n) return { ok: false, error: `Too little to buy a cent of ${buys(direction)}.` };
+  if (received <= 0n) return { ok: false, error: t("fx.too_little", { currency: buys(direction) }) };
   const asAmount = (c: bigint) => fromUnits(c * PER_CENT);
   const mxnAmount = { currency: "MXN" as const, amount: asAmount(mxn) };
   const usdAmount = { currency: "USD" as const, amount: asAmount(usd) };

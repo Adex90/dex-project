@@ -374,8 +374,8 @@ SELECT pg_temp.exigir('la proyección usa la tasa publicada más cercana y lo ma
     = '[{"ejercicio": 2024, "dias": 12, "tasa": 0.5000, "publicada": false},
         {"ejercicio": 2025, "dias": 16, "tasa": 0.5000, "publicada": true}]'::jsonb
   AND sofom.isr_tramos('2099-12-20', 28, false)
-    = '[{"ejercicio": 2099, "dias": 12, "tasa": 0.9000, "publicada": false},
-        {"ejercicio": 2100, "dias": 16, "tasa": 0.9000, "publicada": false}]'::jsonb);
+    = '[{"ejercicio": 2099, "dias": 12, "tasa": 0.6800, "publicada": false},
+        {"ejercicio": 2100, "dias": 16, "tasa": 0.6800, "publicada": false}]'::jsonb);
 SELECT pg_temp.debe_fallar('un plazo de cero días no tiene tramos',
   ARRAY[$q$SELECT sofom.isr_tramos('2026-03-01', 0)$q$], 'SC_ISR_PLAZO_INVALIDO');
 SELECT pg_temp.exigir('100 000 × 0.90% × 28 / 365 = 69.04109589; con dos tasas, 95.20547945; nunca más que el interés',

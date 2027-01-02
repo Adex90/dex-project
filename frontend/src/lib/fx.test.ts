@@ -114,14 +114,14 @@ test("what cannot be converted, and why", () => {
     assert.ok(!p.ok, amount);
     return p.error;
   };
-  assert.match(no("MXN_TO_USD", ""), /Enter an amount/);
-  assert.match(no("MXN_TO_USD", "10.005"), /two decimals/);
-  assert.match(no("MXN_TO_USD", "1e3"), /two decimals/);
-  assert.match(no("MXN_TO_USD", "0"), /greater than zero/);
-  assert.match(no("MXN_TO_USD", "1000.01"), /available MXN/);
-  assert.match(no("USD_TO_MXN", "1", "0.99"), /available USD/);
-  assert.match(no("MXN_TO_USD", "0.18"), /a cent of USD/);
-  assert.match(no("MXN_TO_USD", "1000000000000"), /two decimals/);
+  assert.match(no("MXN_TO_USD", ""), /Ingresa un monto/);
+  assert.match(no("MXN_TO_USD", "10.005"), /dos decimales/);
+  assert.match(no("MXN_TO_USD", "1e3"), /dos decimales/);
+  assert.match(no("MXN_TO_USD", "0"), /mayor que cero/);
+  assert.match(no("MXN_TO_USD", "1000.01"), /disponible en MXN/);
+  assert.match(no("USD_TO_MXN", "1", "0.99"), /disponible en USD/);
+  assert.match(no("MXN_TO_USD", "0.18"), /un centavo de USD/);
+  assert.match(no("MXN_TO_USD", "1000000000000"), /dos decimales/);
   // A trailing decimal point is still being typed: 100. is 100.
   const typing = previewConversion("MXN_TO_USD", "100.", quote, "1000");
   assert.ok(typing.ok && typing.preview.credit.amount === "5.40000000");

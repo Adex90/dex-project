@@ -60,7 +60,7 @@ export function Progress({
                 </span>
                 <span
                   className={cx(
-                    "hidden truncate text-[10px] font-semibold tracking-[0.16em] uppercase sm:inline",
+                    "hidden min-w-0 text-[10px] leading-tight font-semibold tracking-[0.1em] uppercase sm:inline",
                     isCurrent ? "text-ink" : done ? "text-ink-2" : "text-muted",
                   )}
                 >
@@ -121,7 +121,7 @@ export function StepFrame({
     <section
       data-testid={`onboarding-${key}`}
       aria-labelledby={headingId}
-      className="animate-reveal space-y-6 border border-border bg-surface p-5 sm:p-7"
+      className="animate-reveal space-y-6 bg-surface p-5 sm:p-7"
     >
       <div className="space-y-1.5">
         <p className="text-[11px] font-semibold tracking-[0.24em] text-synthetic-yellow uppercase">
